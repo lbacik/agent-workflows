@@ -1,0 +1,188 @@
+{
+  "kind": "coding-agent.skill-bundle-policy",
+  "reviews": [
+    {
+      "files": [
+        {
+          "disposition": "inject",
+          "executable": false,
+          "path": "AGENT-BRIEF.md",
+          "reason": "Reviewed companion the skill tells the model to read; delivered whole after SKILL.md.",
+          "sha256": "7f5f87fed3033df1b06e083c480f3e847b1fbb0647746b8a4c6a50f9f26ef44f"
+        },
+        {
+          "disposition": "inject",
+          "executable": false,
+          "path": "OUT-OF-SCOPE.md",
+          "reason": "Reviewed companion the skill tells the model to read; delivered whole after SKILL.md.",
+          "sha256": "1fbf9b432130c6380aa65813b55553cfda150309b27c595e183f8e335b8a190d"
+        },
+        {
+          "disposition": "not-delivered",
+          "executable": false,
+          "path": "agents/openai.yaml",
+          "reason": "Administrative invocation-policy file; installed but never delivered.",
+          "sha256": "2e683717720cf456d165d0bb1a68bb600d0b6a8ccb61841c172e50d26f95351c"
+        }
+      ],
+      "name": "triage",
+      "reason": "Forge review for the triage Workflow: content read at the pinned commit 3cca18b; invokes grilling and domain-modeling (step 4).",
+      "references": [
+        {
+          "classification": "not-a-skill-reference",
+          "origin": "AGENT-BRIEF.md",
+          "reason": "Example file path in the brief template; not a skill invocation.",
+          "text": "src/triage/handler.ts"
+        },
+        {
+          "classification": "not-a-skill-reference",
+          "origin": "AGENT-BRIEF.md",
+          "reason": "Compound word in prose ('validation/processing'); not a skill invocation.",
+          "text": "but the validation/processing logic that populates it needs to respect"
+        },
+        {
+          "classification": "not-a-skill-reference",
+          "origin": "AGENT-BRIEF.md",
+          "reason": "Example file path in the brief template; not a skill invocation.",
+          "text": "src/types/skill.ts"
+        },
+        {
+          "classification": "not-a-skill-reference",
+          "origin": "AGENT-BRIEF.md",
+          "reason": "Example sentence in the brief template describing a product command; not a skill invocation.",
+          "text": "- **Good:** \"When a user runs `/triage` with no arguments, they should see a summary of issues needing attention\""
+        },
+        {
+          "classification": "not-a-skill-reference",
+          "origin": "AGENT-BRIEF.md",
+          "reason": "Compound word in prose ('creates/updates'); not a skill invocation.",
+          "text": "- [ ] Closing a feature as wontfix creates/updates a file in `.out-of-scope/`"
+        },
+        {
+          "classification": "not-a-skill-reference",
+          "origin": "OUT-OF-SCOPE.md",
+          "reason": "Example file path under .out-of-scope/; not a skill invocation.",
+          "text": "- If there's a match, surface it to the maintainer: \"This is similar to `.out-of-scope/dark-mode.md`. We rejected this before because [reason]. Do you still feel the same way?\""
+        },
+        {
+          "classification": "not-a-skill-reference",
+          "origin": "SKILL.md",
+          "reason": "Prose ('CONTEXT.md/ADRs'); not a skill invocation. The grilling and domain-modeling invocations on this line are recorded in requires.",
+          "text": "4. **Grill (if needed).** If the request needs fleshing out, call the Skill tool twice, for \"grilling\" and \"domain-modeling\", and grill it into shape a round of questions at a time, sharpening domain terms and updating `CONTEXT.md`/ADRs inline as decisions land."
+        },
+        {
+          "classification": "unavailable-nonrequired-reference",
+          "notice": "The setup skill is not part of this bundle. The label mapping comes from this Workflow's policy prompt and the runtime applies the labels; do not fetch or install anything.",
+          "origin": "SKILL.md",
+          "reason": "Setup helper for the operator's own client; out of scope for the Worker.",
+          "target": "setup-matt-pocock-skills",
+          "text": "These are canonical role names. The actual label strings used in the issue tracker may differ. The mapping should have been provided to you. If not, tell the user to run `/setup-matt-pocock-skills`."
+        },
+        {
+          "classification": "not-a-skill-reference",
+          "origin": "SKILL.md",
+          "reason": "Describes how the maintainer invokes this skill itself; not a dependency.",
+          "text": "The maintainer invokes `/triage` and describes what they want in natural language. Interpret the request and act. Examples:"
+        }
+      ],
+      "requires": [
+        "domain-modeling",
+        "grilling"
+      ],
+      "skillSha256": "623a2ed692bdc77d2090e2a3dea3b627dd722ad3bbaca0be83aada75292c8fc4",
+      "sourceIdentity": "git+https://github.com/mattpocock/skills.git"
+    },
+    {
+      "files": [
+        {
+          "disposition": "not-delivered",
+          "executable": false,
+          "path": "agents/openai.yaml",
+          "reason": "Administrative invocation-policy file; installed but never delivered.",
+          "sha256": "1411d7df7d99b7e621a1ff8283c8133cc2464be63d064e52d8ce169c6800ee9b"
+        }
+      ],
+      "name": "grilling",
+      "reason": "Forge review for the triage Workflow: content read at the pinned commit 3cca18b; invoked by triage.",
+      "references": [],
+      "requires": [],
+      "skillSha256": "10ff989e7498b23b5acb49d5048f11dcd906757d2f79c5cdf8a00001381296f2",
+      "sourceIdentity": "git+https://github.com/mattpocock/skills.git"
+    },
+    {
+      "files": [
+        {
+          "disposition": "inject",
+          "executable": false,
+          "path": "ADR-FORMAT.md",
+          "reason": "Reviewed companion the skill tells the model to read; delivered whole after SKILL.md.",
+          "sha256": "944c92aa790e8fbdc9199640b170979abb8a34ba8d0fe18c2a01a63bce140ca0"
+        },
+        {
+          "disposition": "inject",
+          "executable": false,
+          "path": "CONTEXT-FORMAT.md",
+          "reason": "Reviewed companion the skill tells the model to read; delivered whole after SKILL.md.",
+          "sha256": "17ab16ce783e4d2801ee52fd9acdf550cbf44de65ae76797a93943bbedf22a13"
+        },
+        {
+          "disposition": "not-delivered",
+          "executable": false,
+          "path": "agents/openai.yaml",
+          "reason": "Administrative invocation-policy file; installed but never delivered.",
+          "sha256": "f6bf2aa996c6e6f53fdd0708e18a0d16a56aed8322cca59fedbe3c0d2c75f06b"
+        }
+      ],
+      "name": "domain-modeling",
+      "reason": "Forge review for the triage Workflow: content read at the pinned commit 3cca18b; invoked by triage.",
+      "references": [
+        {
+          "classification": "not-a-skill-reference",
+          "origin": "ADR-FORMAT.md",
+          "reason": "Documentation directory path in the target repository; not a skill invocation.",
+          "text": "ADRs live in `docs/adr/` and use sequential numbering: `0001-slug.md`, `0002-slug.md`, etc."
+        },
+        {
+          "classification": "not-a-skill-reference",
+          "origin": "CONTEXT-FORMAT.md",
+          "reason": "Example context-map link path in the format guide; not a skill invocation.",
+          "text": "[Ordering](./src/ordering/CONTEXT.md):"
+        },
+        {
+          "classification": "not-a-skill-reference",
+          "origin": "CONTEXT-FORMAT.md",
+          "reason": "Example context-map link path in the format guide; not a skill invocation.",
+          "text": "[Billing](./src/billing/CONTEXT.md):"
+        },
+        {
+          "classification": "not-a-skill-reference",
+          "origin": "CONTEXT-FORMAT.md",
+          "reason": "Example context-map link path in the format guide; not a skill invocation.",
+          "text": "[Fulfillment](./src/fulfillment/CONTEXT.md):"
+        },
+        {
+          "classification": "not-a-skill-reference",
+          "origin": "SKILL.md",
+          "reason": "Relative link to this skill's injected companion file; not a skill invocation.",
+          "text": "If any of the three is missing, skip the ADR. Use the format in [ADR-FORMAT.md](./ADR-FORMAT.md)."
+        },
+        {
+          "classification": "not-a-skill-reference",
+          "origin": "SKILL.md",
+          "reason": "Relative link to this skill's injected companion file; not a skill invocation.",
+          "text": "When a term is resolved, update `CONTEXT.md` right there. Don't batch these up: capture them as they happen. Use the format in [CONTEXT-FORMAT.md](./CONTEXT-FORMAT.md)."
+        },
+        {
+          "classification": "not-a-skill-reference",
+          "origin": "SKILL.md",
+          "reason": "Directory path in a layout diagram; not a skill invocation.",
+          "text": "\u2502   \u2502   \u2514\u2500\u2500 docs/adr/                 \u2190 context-specific decisions"
+        }
+      ],
+      "requires": [],
+      "skillSha256": "327a2b50620e2fd70abc6893cd6965e76b20f8d0adb0dc2c8d5eb3845efb643e",
+      "sourceIdentity": "git+https://github.com/mattpocock/skills.git"
+    }
+  ],
+  "schemaVersion": 1
+}

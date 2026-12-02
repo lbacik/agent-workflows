@@ -1,0 +1,50 @@
+{
+  "kind": "coding-agent.skill-bundle-policy",
+  "reviews": [
+    {
+      "files": [
+        {
+          "disposition": "not-delivered",
+          "executable": false,
+          "path": "agents/openai.yaml",
+          "reason": "Administrative invocation-policy file; installed but never delivered.",
+          "sha256": "8229ca854e11dc8e6aef2131ee03f31fb1561cf905fab9ccc325180cf3331352"
+        }
+      ],
+      "name": "code-review",
+      "reason": "Reference deployment review: exact content match at the pinned commit.",
+      "references": [
+        {
+          "classification": "not-a-skill-reference",
+          "origin": "SKILL.md",
+          "reason": "Documentation path in the target repository; not a skill invocation.",
+          "text": "`docs/agents/issue-tracker.md` is missing"
+        },
+        {
+          "classification": "unavailable-nonrequired-reference",
+          "notice": "The setup skill is not part of this bundle. If the issue-tracker doc is missing, ask the user to run it in their own client; do not fetch or install anything.",
+          "origin": "SKILL.md",
+          "reason": "Setup helper for the operator's own client; out of scope for the Worker.",
+          "target": "setup-matt-pocock-skills",
+          "text": "tell the user to run `/setup-matt-pocock-skills`"
+        },
+        {
+          "classification": "not-a-skill-reference",
+          "origin": "SKILL.md",
+          "reason": "Prose ('file/hunk'); not a skill invocation.",
+          "text": "per file/hunk where relevant"
+        },
+        {
+          "classification": "not-a-skill-reference",
+          "origin": "SKILL.md",
+          "reason": "Compound word in prose ('issue/spec'); not a skill invocation.",
+          "text": "the originating issue/spec asked for"
+        }
+      ],
+      "requires": [],
+      "skillSha256": "47f4e52c21694def9c7c11cbfbf891ca35eac7a93e395797515be3c8a409ae50",
+      "sourceIdentity": "git+https://github.com/mattpocock/skills.git"
+    }
+  ],
+  "schemaVersion": 1
+}

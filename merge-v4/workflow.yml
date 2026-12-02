@@ -1,0 +1,500 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/lbacik/coding-agent/main/schemas/workflow-v4.schema.json
+#
+# merge-v4: the `merge` Workflow (a red or CI-less pull request labelled
+# `agent:merge` in, the same pull request made mergeable again) as a
+# standalone Workflow Configuration (`version: 4`) for coding-agent.
+# Extracted from the agent-forge instance agent-simple-coding-agent-rex
+# (2026-12-02; its `merge` extends agent-coding-agent-rex's with the CI
+# gates), with every target-specific value replaced by a parameter (see
+# ../README.md). Requires coding-agent v0.5.6 or newer:
+# `read-ci-status`, `input.ci-status`, `ci` (ADR 0040) and `ci-resume`
+# (ADR 0041); `update-from-base` (ADR 0034) arrived in v0.4.10.
+#
+# Two ways in:
+#   - Selection: a human applies `agent:merge` to a same-repository,
+#     non-draft pull request. It is claimed only while the CI Status of its
+#     head is `red` or `none` (`input.ci-status`); otherwise it is left
+#     untouched with its label and comes back on a later poll (a `pending`
+#     head once CI settles). A green pull request is never claimed. `none`
+#     means no check reported for the head: GitHub runs no `pull_request`
+#     workflow while the pull request conflicts with its base, so a pull
+#     request pushed while conflicting has no CI. A pull request whose head
+#     already ran CI and conflicts only later keeps that head's result, so a
+#     green-then-conflicting pull request is not selected
+#     (lbacik/coding-agent#780).
+#   - CI Resume: after this Workflow pushes (a fix or a merge commit), the
+#     read of its own head is `pending` or `none`, so the Attempt ends
+#     `unfinished` and the runtime applies `ci-resume:merge` in place of the
+#     `unfinished` end labels. Once CI on that exact head is `red` or
+#     `green`, a fresh Attempt enters at `ci-entry`: green ends `completed`,
+#     red runs another round. At most two resumes per human authorisation; a
+#     push by anyone else lapses the offer.
+#
+# `agent:merge` is deliberately not a `relay:*` name: a Relay can never
+# reach a `pull-request` Workflow (validation refuses one at either end), so
+# implement-v4 cannot hand its pull request here; a human applies the
+# label (lbacik/coding-agent#780).
+#
+# What the Worker does, each only when needed:
+#   1. Red: the Validation Contract runs on the head. A failure goes to
+#      `fix`. When the contract passes but CI is red (`ci-gate`: a check the
+#      contract does not run, such as a matrix leg on a toolchain version
+#      the Worker lacks), `fix` gets CI's failing checks and logs as data.
+#      `validate` re-runs the contract, `review-fix` runs the `code-review`
+#      skill over the fix, and only an approved, validated fix is pushed as
+#      an ordinary commit, with comments for the fix and the review.
+#   2. A conflict with the base branch: `update-from-base` merges the Base
+#      Tip (the base branch as pinned at Claim) into the workspace.
+#      `conflicted` leads to `resolve`, `review-resolve` reviews the
+#      resolution, and the runtime pushes a real merge commit (parents: the
+#      head and the Base Tip) that fast-forwards the head branch. The
+#      contract then runs again on the merged tree. A clean merge (`merged`)
+#      means GitHub sees no conflict; that merge is discarded.
+#   3. `confirm-ci` reads CI on the final head: `pending` or `none` after a
+#      push of this series ends with the CI Resume offer; `green` ends
+#      `completed`; `red` with nothing more this Attempt can do ends
+#      `blocked` (ready-for-human).
+#
+# Code review is a step of the graph: a push is reachable only through a
+# review's `approved` result; `rejected` sends the findings back to `fix` or
+# `resolve`. Not a rebase: the runtime never force-pushes (contract §9.4,
+# §10.4). CI Status is data, never Validation Evidence (ADR 0040):
+# `push-fix` still requires the contract to have passed on the exact tree.
+# Unvalidated work is never pushed: a step out of budget hands off with a
+# comment (`ai-handoff`).
+#
+# Validate with (static, no secrets, no GitHub writes):
+#   agent config validate --config workflow.yml --workflow merge
+#
+# Composition. This file is one of three definitions (implement-v4,
+# triage-v4, merge-v4) that a deployment combines into one workflow.yml:
+# `version`, `target`, `worker` are identical; `models` pin ids and prompt
+# file names are distinct per definition, except prompts/project-notes.md,
+# which implement-v4 shares on purpose (one per deployment); `skills`
+# merge into one entry (`code-review` is already a member of
+# implement-v4); `workflows` are disjoint. See ../README.md.
+
+version: 4
+
+target:
+  kind: github
+  repository: OWNER/REPO                # parameter: the Target Repository
+  base-branch: main                     # parameter
+  token-env: GITHUB_TOKEN
+  # The Validation Contract comes from the Target Repository's
+  # docs/agents/project-profile.yml unless the deployment supplies its own
+  # Project Profile beside workflow.yml (coding-agent ADR 0030):
+  # profile: project-profile.yml
+
+models:
+  # The Attempt's one Pinned Model. Defaults: Meta Muse Spark through the
+  # LiteLLM gateway. Every value here is a parameter; the constraints are in
+  # coding-agent's docs/ops/workflow-configuration.md.
+  merge:
+    gateway: {kind: litellm, url: http://litellm:4000}
+    model: muse-spark-1.3-contributor
+    endpoint: responses
+    effort: high                        # muse-spark-1.3-contributor always runs (and reports) `high`
+    api-key-env: LITELLM_PROXY_API_KEY
+    context-window-tokens: 600000
+    context-threshold-tokens: 300000
+    output-cap-tokens: 32000
+    prices-usd-per-mtok: {input: 0.10, output: 0.20, cache-read: 0.002, cache-write: 0.10}
+
+# Skill Bundle membership: the review steps name `code-review`; `fix` and
+# `resolve` use no skill. Pinned at the commit skill-policy.json was
+# reviewed against.
+skills:
+  - source: git+https://github.com/mattpocock/skills.git
+    ref: 3cca18b368ae95cdbdebbff572ccafa662551015
+    include: [code-review]
+
+worker:
+  poll-interval-seconds: 60             # idle sleep between sweeps (spends the owner's rate limit)
+  shutdown-grace-seconds: 30            # keep below compose.yaml's stop_grace_period (60s)
+
+workflows:
+
+  merge:
+    model: merge
+    input:
+      type: pull-request
+      label: agent:merge                  # Selection Label (human-applied, checked)
+      exclude: [ready-for-human, wontfix]
+      drafts: exclude                     # triage's draft pull requests never enter
+      ci-status: [red, none]              # claim only a red head or one with no CI (ADR 0040)
+    # Checks left out of the CI Status judgement, by the filter and by every
+    # `read-ci-status` step alike (parameter). List the CI checks a Worker
+    # cannot run and the base branch does not require, e.g. a Docker image
+    # build:
+    # ci:
+    #   exclude: [producer]
+    ci-resume:
+      max-resumes: 2                      # Automatic CI Resume Limit per human authorisation
+      label: ci-resume:merge              # Resume Label (runtime-applied; a human-applied one authorises nothing)
+      entry: ci-entry                     # also `start`: the entry must be reachable from it
+    limits:                               # Attempt Ceiling (parameter)
+      # Work Pool = 6 USD / 5,000,000 effective-tokens / 570 tool calls /
+      # 45 minutes (ceiling minus the reserved `ai-handoff`). A slow suite
+      # needs more wall clock: up to five contract runs (check x2,
+      # validate x3) fall in one Attempt.
+      cost-usd: 7
+      effective-tokens: 6000000           # excludes prompt-cache reads
+      tool-calls: 600
+      wall-clock-minutes: 60
+    max-parallel-subagents: 2             # code-review fans out Standards + Spec reviewers
+    outcomes:
+      blocked: {labels: [ready-for-human]}
+      unfinished: {labels: [ready-for-human]}   # replaced by `ci-resume:merge` on a CI Resume offer
+      failed: {labels: [ready-for-human]}
+      internal-failure: {labels: [ready-for-human]}
+      # Runtime-only endings: `drift` covers someone else pushing to the
+      # pull request or retargeting it mid-Attempt.
+      interrupted: {labels: [ready-for-human]}
+      drift: {labels: [ready-for-human]}
+
+    start: ci-entry
+    defaults:
+      max-executions: 1
+      routes:
+        error:
+          end: failed
+        limit-exceeded:
+          end: unfinished
+
+    steps:
+
+      # The first step of both lanes (`start` and `ci-resume.entry`). Its
+      # facts (failing checks with their logs) reach `fix` and `review-fix`
+      # as data. Selection admitted only `red`/`none`, a CI Resume only
+      # `red`/`green`; the read is repeated so the routes act on what CI
+      # says now:
+      #   red  -> work on it;
+      #   none -> no CI on the head, usually a conflict with the base: work on it;
+      #   green -> nothing to do (a resumed series whose push CI accepted, or
+      #            a race with the selection filter): `completed`;
+      #   pending -> a re-run started meanwhile: `unfinished`. In a CI Resume
+      #            that is a new offer on the series' head (counter
+      #            permitting); after a Selection race it is ready-for-human.
+      ci-entry:
+        operation: read-ci-status
+        routes:
+          red: preflight
+          none: preflight
+          green:
+            end: completed
+          pending:
+            end: unfinished
+
+      # Project Profile, toolchain and bootstrap. It rebuilds the workspace
+      # at the Input Head (reset --hard, clean -fdx), so it must run before
+      # `sync`: run after it, it would wipe the merge.
+      preflight:
+        operation: check-readiness
+        routes:
+          ready: check
+          not-ready:
+            end: blocked
+
+      # The pull request's own tests. Entered again after a merge commit
+      # lands, so the merged tree is checked as well.
+      check:
+        operation: run-validation
+        max-executions: 2
+        routes:
+          passed: ci-gate
+          failed: fix
+
+      # The contract passed; does CI agree? `red` here means a check the
+      # contract does not run failed, so `fix` gets CI's facts. Right after
+      # a merge commit the head is new: `pending`/`none`.
+      ci-gate:
+        operation: read-ci-status
+        max-executions: 2
+        routes:
+          red: fix
+          green: sync
+          pending: sync
+          none: sync
+
+      fix:
+        agent:
+          instructions:
+            - prompt: prompts/merge-fix-policy.md
+            - prompt: prompts/project-notes.md
+          tools: [workspace-read, workspace-write, shell, tests]
+          inputs:
+            - check.facts                         # the contract run on the pull request (failed, or passed while CI is red)
+            - optional: ci-gate.facts             # CI's failing checks and logs, when the contract passed
+            - optional: ci-entry.facts            # CI on the head when the Attempt started
+            - optional: validate.facts            # the last re-run after a fix
+            - optional: resolve.facts             # the conflict resolution, when a merge preceded
+            - optional: review-fix.rejected.findings   # what the last review rejected
+          results:
+            done:
+              summary: document                   # posted on the pull request
+            blocked:
+              reason: document                    # posted on the pull request
+        # Shared by every entry: before and after a merge, after a failed
+        # validation and after a rejected review. A 4th entry is refused
+        # (limit-exceeded) -> ai-handoff, which then has no conversation to
+        # inherit and ends `error` -> unfinished.
+        max-executions: 3
+        limits:
+          cost-usd: 3                             # Step Allowance shared by all executions
+        context-thresholds:
+          hard-tokens: 300000
+          soft-tokens: 200000
+        routes:
+          done: validate
+          blocked: explain-fix-blocked
+          soft-context-threshold:
+            step: ai-handoff
+            inherit-conversation: true
+          limit-exceeded:
+            step: ai-handoff
+            inherit-conversation: true
+          hard-context-threshold:
+            end: unfinished
+
+      validate:
+        operation: run-validation
+        max-executions: 3
+        routes:
+          passed: review-fix
+          failed: fix                             # a 4th `fix` is refused -> ai-handoff -> unfinished
+
+      # Mandatory code review of the validated fix, in a fresh conversation
+      # (not the one that wrote it). Read-only except `shell`, which the
+      # policy limits to read-only Git commands for the fix-only diff; the
+      # Sub-agents get the runtime's fixed read-only tools. Each entry
+      # follows a `fix`, so it can never run more often than `fix` does.
+      review-fix:
+        agent:
+          instructions:
+            - skill: code-review
+            - prompt: prompts/merge-review-fix-policy.md
+          tools: [workspace-read, shell, subagents]
+          inputs:
+            - check.facts                         # the failure the fix answers
+            - optional: ci-gate.facts             # or CI's failure, when the contract passed
+            - optional: ci-entry.facts
+            - fix.done.summary                    # what the fix claims to have done
+            - optional: resolve.resolved.summary  # the merge that preceded, if any
+          results:
+            approved:
+              summary: document                   # posted on the pull request
+            rejected:
+              findings: document                  # handed back to `fix`
+        max-executions: 3
+        limits:
+          cost-usd: 1
+        context-thresholds:
+          hard-tokens: 300000
+        routes:
+          approved: push-fix
+          rejected: fix
+          hard-context-threshold:
+            end: unfinished
+
+      # An ordinary single-parent commit on the head, pushed as a
+      # compare-and-swap. Only a validated tree is published.
+      push-fix:
+        operation: commit-and-push
+        with:
+          requires: [run-validation: passed]
+        max-executions: 2
+        routes:
+          pushed: report-fix
+          no-changes: report-fix                  # the failure did not reproduce; the summary says why
+          stale-head:
+            end: failed                           # someone pushed between the last Gate and the write
+          requirement-unmet:
+            end: failed
+
+      report-fix:
+        operation: post-comment
+        with:
+          body: fix.done.summary
+        max-executions: 2
+        routes:
+          posted: report-fix-review
+
+      report-fix-review:
+        operation: post-comment
+        with:
+          body: review-fix.approved.summary
+        max-executions: 2
+        routes:
+          posted: sync
+
+      # Merges the pinned Base Tip into the workspace without committing. The
+      # second entry (after a merge commit landed) is always `up-to-date`.
+      sync:
+        operation: update-from-base
+        max-executions: 2
+        routes:
+          up-to-date: confirm-ci
+          merged: confirm-ci                      # no conflict: the merge is discarded, nothing to push
+          conflicted: resolve
+
+      # CI on the final head. After a push of this series it is almost always
+      # `pending` or `none` (no job registered yet): the Attempt ends
+      # `unfinished` directly from here, which is what makes the CI Resume
+      # offer (ADR 0041). Without a push of the series, `pending`/`none` ends
+      # `unfinished` with `ready-for-human` and no offer. `red` here means
+      # nothing this Attempt did turned it green (e.g. the fix found nothing
+      # to change): a human decides.
+      confirm-ci:
+        operation: read-ci-status
+        routes:
+          green:
+            end: completed
+          red:
+            end: blocked
+          pending:
+            end: unfinished
+          none:
+            end: unfinished
+
+      resolve:
+        agent:
+          instructions:
+            - prompt: prompts/merge-resolve-policy.md
+            - prompt: prompts/project-notes.md
+          tools: [workspace-read, workspace-write, shell, tests]
+          inputs:
+            - sync.facts                          # the conflicted paths
+            - optional: review-resolve.rejected.findings   # what the last review rejected
+          results:
+            resolved:
+              summary: document                   # posted on the pull request
+            blocked:
+              reason: document                    # posted on the pull request
+        # First pass plus one round after a rejected review. A 3rd entry is
+        # refused -> ai-handoff -> unfinished (the merge is discarded).
+        max-executions: 2
+        limits:
+          cost-usd: 2
+        context-thresholds:
+          hard-tokens: 300000
+          soft-tokens: 200000
+        routes:
+          resolved: review-resolve
+          blocked: explain-resolve-blocked
+          soft-context-threshold:
+            step: ai-handoff
+            inherit-conversation: true
+          limit-exceeded:
+            step: ai-handoff
+            inherit-conversation: true
+          hard-context-threshold:
+            end: unfinished
+
+      # Mandatory code review of the conflict resolution, before the merge
+      # commit is built. Same tools as `review-fix`.
+      review-resolve:
+        agent:
+          instructions:
+            - skill: code-review
+            - prompt: prompts/merge-review-resolve-policy.md
+          tools: [workspace-read, shell, subagents]
+          inputs:
+            - sync.facts                          # the conflicted paths
+            - resolve.resolved.summary            # how the resolver says it resolved them
+          results:
+            approved:
+              summary: document                   # posted on the pull request
+            rejected:
+              findings: document                  # handed back to `resolve`
+        max-executions: 2
+        limits:
+          cost-usd: 1
+        context-thresholds:
+          hard-tokens: 300000
+        routes:
+          approved: push-merge
+          rejected: resolve
+          hard-context-threshold:
+            end: unfinished
+
+      # The merge commit: tree = the automatic merge plus the resolved
+      # conflicted paths only (any other difference, or a conflict marker
+      # left behind, ends `error`). Not gated on validation: the merged tree
+      # is checked right after by `check`, and fixed in a later commit.
+      push-merge:
+        operation: commit-and-push
+        routes:
+          pushed: report-merge
+          no-changes: check
+          stale-head:
+            end: failed
+
+      report-merge:
+        operation: post-comment
+        with:
+          body: resolve.resolved.summary
+        routes:
+          posted: report-merge-review
+
+      report-merge-review:
+        operation: post-comment
+        with:
+          body: review-resolve.approved.summary
+        routes:
+          posted: check
+
+      explain-fix-blocked:
+        operation: post-comment
+        with:
+          body: fix.blocked.reason
+        routes:
+          posted:
+            end: blocked
+
+      explain-resolve-blocked:
+        operation: post-comment
+        with:
+          body: resolve.blocked.reason
+        routes:
+          posted:
+            end: blocked
+
+      # AI-assisted Handoff: a protected budget carved out of the Attempt
+      # Ceiling. It inherits the conversation of `fix` or `resolve` and
+      # writes a note for a human; nothing unvalidated is pushed. A refused
+      # entry into `fix` or `resolve` has no conversation to inherit, so this
+      # step then ends `error` before any model request -> unfinished.
+      ai-handoff:
+        agent:
+          instructions:
+            - prompt: prompts/merge-handoff.md
+          tools: [workspace-read]
+          inputs:
+            - optional: fix.facts
+            - optional: resolve.facts
+          results:
+            handoff:
+              note: document
+        reserved: true
+        limits:
+          cost-usd: 1
+          effective-tokens: 1000000
+          tool-calls: 30
+          wall-clock-minutes: 15
+        context-thresholds:
+          hard-tokens: 400000                     # the soft receiver is hard-only
+        routes:
+          handoff: post-note
+          hard-context-threshold:
+            end: unfinished
+          error:
+            end: unfinished
+
+      post-note:
+        operation: post-comment
+        with:
+          body: ai-handoff.handoff.note
+        routes:
+          posted:
+            end: unfinished

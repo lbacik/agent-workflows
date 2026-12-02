@@ -1,0 +1,237 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/lbacik/coding-agent/main/schemas/workflow-v4.schema.json
+#
+# triage-v4: the `triage` Workflow (`agent:triage` in, a triaged issue out)
+# as a standalone Workflow Configuration (`version: 4`) for coding-agent.
+# Extracted from the agent-forge instances agent-coding-agent-rex and
+# agent-simple-coding-agent-rex (2026-12-02), with every target-specific
+# value replaced by a parameter (see ../README.md). Requires
+# coding-agent v0.5.5 or newer (`unavailable-revision` is a mandatory route
+# of every `open-pull-request` step from v0.5.5); the Relay below needs
+# v0.5.3+, `input.comments` and the `advisor` tool group v0.5.0+.
+#
+# One agent step runs the `triage` skill with the policy prompt that answers
+# the skill's interactive parts; the maintainer's questions go to the
+# Advisor. Every result posts its document, commits and pushes what the
+# skill wrote (`CONTEXT.md`, ADRs, `.out-of-scope/`), and opens a draft pull
+# request with the same document, so the runtime writes the non-closing
+# `Part of #N`. No `check-readiness`, no `run-validation` and no `tests`
+# tool group: triage changes no code, so it needs no Validation Contract and
+# runs without a Project Profile. Re-triage happens when a human swaps
+# `needs-info` back to `agent:triage`; `input.comments` then carries the
+# earlier notes and the reporter's answers.
+#
+# Validate with (static, no secrets, no GitHub writes):
+#   agent config validate --config workflow.yml --workflow triage
+#
+# Composition. This file is one of three definitions (implement-v4,
+# triage-v4, merge-v4) that a deployment combines into one workflow.yml:
+# `version`, `target`, `worker` are identical; `models` pin ids and prompt
+# file names are distinct per definition; `skills` merge into one entry
+# (same source and ref, `include` lists united); `workflows` are disjoint.
+# Relay: a Relay target must be declared in the same file, so this
+# standalone definition cannot relay. Composed with implement-v4, the
+# deployment adds `relay: implement` to `outcomes.completed` (see the
+# comment there). See ../README.md.
+
+version: 4
+
+target:
+  kind: github
+  repository: OWNER/REPO                # parameter: the Target Repository
+  base-branch: main                     # parameter
+  token-env: GITHUB_TOKEN
+
+models:
+  # The Attempt's Pinned Model and the Advisor pin. Every value here is a
+  # parameter; the constraints are in coding-agent's
+  # docs/ops/workflow-configuration.md. Defaults: Meta Muse Spark through
+  # the LiteLLM gateway for the triage step, OpenAI gpt-6.1-terra direct for
+  # the Advisor (the maintainer proxy that makes the design decisions).
+  triage:
+    gateway: {kind: litellm, url: http://litellm:4000}
+    model: muse-spark-1.3-contributor
+    endpoint: responses
+    effort: high                        # muse-spark-1.3-contributor always runs (and reports) `high`
+    api-key-env: LITELLM_PROXY_API_KEY
+    context-window-tokens: 600000
+    context-threshold-tokens: 300000
+    output-cap-tokens: 32000
+    prices-usd-per-mtok: {input: 0.10, output: 0.20, cache-read: 0.002, cache-write: 0.10}
+  triage-advisor:
+    provider: openai
+    model: gpt-6.1-terra
+    endpoint: responses
+    effort: high                        # design decisions in grilling rounds
+    api-key-env: OPENAI_API_KEY
+    context-window-tokens: 1050000
+    context-threshold-tokens: 150000    # room to read the code a design question is about
+    output-cap-tokens: 32000
+    prices-usd-per-mtok: {input: 1.00, output: 5.00, cache-read: 0.05, cache-write: 1.25}
+    # Round bound for every Advisor call this pin answers (default 8, at
+    # most 32). An extra stop, never an allowance: the Attempt Ceiling and
+    # the context threshold still end a call first. prompts/triage-policy.md
+    # and prompts/triage-advisor.md state the same bound (24 rounds, report
+    # by the twentieth): keep them in step when this changes.
+    max-rounds: 24
+
+# Skill Bundle membership: the `triage` skill invokes `grilling` and
+# `domain-modeling` (see `requires` in skill-policy.json). Pinned at the
+# commit skill-policy.json was reviewed against.
+skills:
+  - source: git+https://github.com/mattpocock/skills.git
+    ref: 3cca18b368ae95cdbdebbff572ccafa662551015
+    include: [triage, grilling, domain-modeling]
+
+worker:
+  poll-interval-seconds: 60             # idle sleep between sweeps (spends the owner's rate limit)
+  shutdown-grace-seconds: 30            # keep below compose.yaml's stop_grace_period (60s)
+
+workflows:
+
+  triage:
+    model: triage
+    input:
+      type: issue
+      # Selection Label (human-applied, checked). Not `needs-triage`: that
+      # label is only information for humans, and this Workflow ignores it
+      # (it neither selects on it nor removes it). The runtime removes
+      # `agent:triage` when the Attempt ends.
+      label: agent:triage
+      exclude: [needs-info, ready-for-human, wontfix]
+    limits:                             # Attempt Ceiling (parameter)
+      # No Reserved Step here, so the Work Pool is the whole ceiling. Each
+      # limit must hold one maximal Admission hold for the triage pin and
+      # for the Advisor pin, whichever needs more (config validate names the
+      # pin it measured).
+      cost-usd: 10
+      effective-tokens: 3000000         # excludes prompt-cache reads
+      tool-calls: 300
+      wall-clock-minutes: 45
+    outcomes:                           # end labels per Terminal Outcome (runtime applies them)
+      # `triaged` marks a finished triage; it stays on the issue. A bot-
+      # applied Selection Label is refused at Claim, so `completed` never
+      # applies `ready-for-agent`: standalone, a maintainer moves a triaged
+      # issue on. Composed with implement-v4, the deployment adds the
+      # Relay (contract §22), which applies `relay:implement` with a trusted
+      # Relay record in the terminal comment:
+      #   completed: {labels: [triaged], relay: implement}
+      completed: {labels: [triaged]}
+      blocked: {labels: [needs-info]}
+      unfinished: {labels: [ready-for-human]}
+      failed: {labels: [ready-for-human]}
+      internal-failure: {labels: [ready-for-human]}
+      # Runtime-only endings: `interrupted` and `drift` need a human;
+      # `withdrawn` (a human removed the label or closed the issue) gets
+      # none. Without these the issue drops out of every queue unlabelled.
+      interrupted: {labels: [ready-for-human]}
+      drift: {labels: [ready-for-human]}
+
+    start: triage
+    defaults:
+      max-executions: 1
+      routes:                           # only runtime-reserved results may appear here
+        error: hard-handoff
+        limit-exceeded: hard-handoff
+
+    steps:
+
+      triage:                                       # role: Process
+        agent:
+          instructions:
+            - skill: triage
+            - prompt: prompts/triage-policy.md
+          tools: [workspace-read, workspace-write, shell, advisor]
+          advisor: {model: triage-advisor, prompt: prompts/triage-advisor.md}
+          inputs:
+            - input.comments                        # Trusted Comments pinned at Claim, oldest first
+          results:
+            ready:                                  # -> completed (triaged; Relay when composed)
+              brief: document
+            blocked:                                # -> needs-info
+              notes: document
+            human:                                  # -> ready-for-human (also wontfix / already implemented)
+              recommendation: document
+        routes:
+          ready: post-brief
+          blocked: post-notes
+          human: post-recommendation
+
+      post-brief:
+        operation: post-comment
+        with:
+          body: triage.ready.brief
+        routes:
+          posted: push-brief
+
+      push-brief:
+        operation: commit-and-push
+        routes:
+          pushed: open-brief-pr
+          no-changes: {end: completed}
+
+      open-brief-pr:
+        operation: open-pull-request              # draft: the runtime writes `Part of #N`, never `Closes #N`
+        with:
+          body: triage.ready.brief
+          draft: true
+        routes:
+          opened: {end: completed}
+          already-open: {end: completed}
+          unavailable-revision: {end: unfinished}   # mandatory; needs a Continuation, which triage never claims
+
+      post-notes:
+        operation: post-comment
+        with:
+          body: triage.blocked.notes
+        routes:
+          posted: push-notes
+
+      push-notes:
+        operation: commit-and-push
+        routes:
+          pushed: open-notes-pr
+          no-changes: {end: blocked}
+
+      open-notes-pr:
+        operation: open-pull-request
+        with:
+          body: triage.blocked.notes
+          draft: true
+        routes:
+          opened: {end: blocked}
+          already-open: {end: blocked}
+          unavailable-revision: {end: unfinished}   # mandatory; needs a Continuation, which triage never claims
+
+      post-recommendation:
+        operation: post-comment
+        with:
+          body: triage.human.recommendation
+        routes:
+          posted: push-recommendation
+
+      push-recommendation:
+        operation: commit-and-push
+        routes:
+          pushed: open-recommendation-pr
+          no-changes: {end: unfinished}
+
+      open-recommendation-pr:
+        operation: open-pull-request
+        with:
+          body: triage.human.recommendation
+          draft: true
+        routes:
+          opened: {end: unfinished}
+          already-open: {end: unfinished}
+          unavailable-revision: {end: unfinished}   # mandatory; needs a Continuation, which triage never claims
+
+      hard-handoff:                                 # role: Handoff (Hard, no model)
+        # Every `error` and `limit-exceeded` above lands here: push whatever
+        # the skill wrote and end `unfinished` (ready-for-human). There is no
+        # AI-assisted Handoff in this Workflow, so no Reserved Step.
+        operation: commit-and-push
+        routes:
+          pushed: {end: unfinished}
+          no-changes: {end: unfinished}
+          error: {end: failed}
+          limit-exceeded: {end: failed}             # must override the default (no self-cycle)

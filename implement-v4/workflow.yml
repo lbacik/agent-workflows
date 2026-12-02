@@ -1,0 +1,325 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/lbacik/coding-agent/main/schemas/workflow-v4.schema.json
+#
+# implement-v4: the `implement` Workflow (an issue in, a pull request
+# out) as a standalone Workflow Configuration (`version: 4`) for
+# coding-agent. Extracted from the agent-forge instances
+# agent-coding-agent-rex and agent-simple-coding-agent-rex (2026-12-02),
+# with every target-specific value replaced by a parameter (see
+# ../README.md). Requires coding-agent v0.5.6 or newer:
+# `report-inherited-work`, `no-changes-with-handoff`, `unavailable-revision`
+# and `enable-auto-merge` arrived in v0.5.5, and a Continuation that adds
+# commits opens its pull request correctly from v0.5.6 (#777).
+#
+# The `implement` skill (mattpocock/skills) drives the whole engineering
+# loop inside one agent step: it activates `tdd` at the seams and finishes
+# with `code-review`, so there is no separate self-review step. What the
+# skill cannot guarantee, the graph does: readiness before any change, the
+# Validation Contract run by the runtime (not the model), and a pull request
+# only when validation passed on the pushed revision.
+#
+# Validate with (static, no secrets, no GitHub writes):
+#   agent config validate --config workflow.yml --workflow implement
+#
+# Composition. This file is one of three definitions (implement-v4,
+# triage-v4, merge-v4) that a deployment combines into one workflow.yml:
+# `version`, `target`, `worker` are identical; `models` pin ids and prompt
+# file names are distinct per definition; `skills` merge into one entry
+# (same source and ref, `include` lists united, this definition's first);
+# `workflows` are disjoint. See ../README.md.
+
+version: 4
+
+target:
+  kind: github
+  repository: OWNER/REPO                # parameter: the Target Repository
+  base-branch: main                     # parameter
+  token-env: GITHUB_TOKEN
+  # The Validation Contract comes from the Target Repository's
+  # docs/agents/project-profile.yml unless the deployment supplies its own
+  # Project Profile beside workflow.yml (coding-agent ADR 0030):
+  # profile: project-profile.yml
+
+models:
+  # The Attempt's one Pinned Model. Defaults: Meta Muse Spark through the
+  # LiteLLM gateway on the deployment's `litellm` network. Every value here
+  # is a parameter; the constraints (threshold + output cap <= window,
+  # gateway pins report their own effort, Meta has no cache-write premium so
+  # `cache-write` = `input`) are in coding-agent's
+  # docs/ops/workflow-configuration.md.
+  implement:
+    gateway: {kind: litellm, url: http://litellm:4000}
+    model: muse-spark-1.3-contributor
+    endpoint: responses
+    effort: high                        # muse-spark-1.3-contributor always runs (and reports) `high`
+    api-key-env: LITELLM_PROXY_API_KEY
+    context-window-tokens: 600000
+    context-threshold-tokens: 300000
+    output-cap-tokens: 32000
+    prices-usd-per-mtok: {input: 0.10, output: 0.20, cache-read: 0.002, cache-write: 0.10}
+
+# Skill Bundle membership. `implement` invokes `tdd` and `code-review`, and
+# `tdd` requires `codebase-design` (see `requires` in skill-policy.json), so
+# the closure is all four. Pinned at the commit skill-policy.json was
+# reviewed against: bumping `ref` means re-reviewing the policy.
+skills:
+  - source: git+https://github.com/mattpocock/skills.git
+    ref: 3cca18b368ae95cdbdebbff572ccafa662551015
+    include: [implement, tdd, code-review, codebase-design]
+
+worker:
+  poll-interval-seconds: 60             # idle sleep between sweeps (spends the owner's rate limit)
+  shutdown-grace-seconds: 30            # keep below compose.yaml's stop_grace_period (60s)
+
+workflows:
+
+  # ---------------------------------------------------------------------------
+  # Implement: an issue in, a pull request out.
+  # Two ways in: a human applies the Selection Label `ready-for-agent`, or,
+  # where the deployment composes triage-v4 with this definition, a
+  # `completed` triage relays the issue here under the Relay Label
+  # `relay:implement` (contract §22). A Relay Label authorises only with the
+  # trusted Relay record in the newest terminal comment; a human-applied
+  # `relay:implement` authorises nothing. Declaring the Relay Label without
+  # a sender is valid and harmless.
+  # ---------------------------------------------------------------------------
+  implement:
+    model: implement
+    input:
+      type: issue
+      label: ready-for-agent              # Selection Label (human-applied, checked)
+      relay-label: relay:implement        # receives triage-v4's Relay
+      exclude: [ready-for-human, wontfix]
+      # Matches only this Workflow's own Attempt Marker, so triage's draft
+      # pull request never blocks a relayed issue.
+      skip-open-agent-pr: true
+    limits:                               # Attempt Ceiling (parameter)
+      cost-usd: 7
+      effective-tokens: 6000000           # excludes prompt-cache reads
+      tool-calls: 600
+      wall-clock-minutes: 60
+    max-parallel-subagents: 2             # code-review fans out Standards + Spec reviewers
+    outcomes:                             # end labels per Terminal Outcome (runtime applies them)
+      blocked: {labels: [ready-for-human]}
+      unfinished: {labels: [ready-for-human]}   # replaced by the Pickup Label on a Round Handoff offer
+      failed: {labels: [ready-for-human]}
+      internal-failure: {labels: [ready-for-human]}
+      # Runtime-only endings take end labels too; without them the issue
+      # drops out of every queue unlabelled. `interrupted` (SIGTERM, process
+      # loss, pin violation) and `drift` (the input or its base moved under
+      # the Attempt) need a human; `withdrawn` (a human removed the label or
+      # closed the issue) gets none.
+      interrupted: {labels: [ready-for-human]}
+      drift: {labels: [ready-for-human]}
+
+    # Round Handoff: an `unfinished` end from `handoff-push` or `hard-handoff`
+    # publishes the pushed revision, its Base Revision and a bounded note in
+    # the terminal comment, and offers pickup under the Pickup Label
+    # `round-finished`. Another Attempt then continues from that exact
+    # revision; the note reaches `implement` as `round-handoff.note`. At most
+    # six automatic pickups per human authorisation (worst case 7 x the
+    # Attempt Ceiling per issue); the last round still publishes but ends
+    # with `ready-for-human`. A relayed Attempt starts a new series at zero.
+    round-handoff:
+      max-automatic-pickups: 6
+
+    start: preflight
+    defaults:
+      max-executions: 1
+      routes:                             # only runtime-reserved results may appear here
+        error: hard-handoff
+        limit-exceeded: hard-handoff
+
+    steps:
+
+      # Project Profile, toolchain, services and bootstrap, before any change.
+      preflight:
+        operation: check-readiness
+        routes:
+          ready: implement
+          not-ready:
+            end: blocked
+
+      # The `implement` skill: issue -> code + tests (tdd) -> code-review ->
+      # report. The policy prompt answers the parts of the skill that assume
+      # an interactive session (ticket fetch, pre-agreed seams, committing);
+      # the project notes carry what is specific to the Target Repository.
+      implement:
+        agent:
+          instructions:
+            - skill: implement
+            - prompt: prompts/implement-policy.md
+            - prompt: prompts/project-notes.md
+          tools: [workspace-read, workspace-write, shell, tests, subagents]
+          inputs:
+            - optional: round-handoff.note  # the previous round's note (Continuation only)
+            - optional: validate.facts      # why the last runtime validation failed
+          results:
+            done:
+              criteria:
+                list: evidence-ref          # each listed test passed on the current tree
+              summary: document             # becomes the pull-request body
+            blocked:
+              reason: document              # posted on the issue
+        max-executions: 3                   # first pass + two validation-fix rounds
+        limits:
+          cost-usd: 5                       # Step Allowance shared by all executions
+        # Own context policy instead of the pin's guard. Past `soft-tokens`
+        # the conversation is handed whole to `ai-handoff`, leaving it ~200k
+        # tokens of headroom under its own hard bound to write the note.
+        context-thresholds:
+          hard-tokens: 300000
+          soft-tokens: 200000
+        routes:
+          done: validate
+          blocked: explain-blocked
+          # Both hand-offs carry this Step Execution's full conversation, so
+          # the note is written by a model that saw the work. A refused 4th
+          # entry (validation failed three times) has no conversation to
+          # inherit; `ai-handoff` then ends `error` before any model request
+          # and the default Route takes the Hard Handoff.
+          soft-context-threshold:
+            step: ai-handoff
+            inherit-conversation: true
+          limit-exceeded:
+            step: ai-handoff
+            inherit-conversation: true
+          hard-context-threshold: hard-handoff   # one jump past both bounds: model-free
+
+      # The pinned Validation Contract (test_all + checks), run by the runtime.
+      validate:
+        operation: run-validation
+        max-executions: 3
+        routes:
+          passed: push
+          failed: implement                 # a 4th entry into `implement` is refused -> ai-handoff
+
+      # Inherited work: a verification-only Continuation (work already pushed
+      # by an earlier round's handoff, nothing new to add) has a clean tree.
+      # With `report-inherited-work` the runtime verifies the inherited ref
+      # (HEAD = the claimed work commit, the named ref still serves it, Base
+      # Revision in its history, non-empty diff) and reports
+      # `no-changes-with-handoff`, which goes on to `open-pr`; an empty
+      # Attempt still reports `no-changes`. Any miss is `unavailable-revision`.
+      push:
+        operation: commit-and-push
+        with:
+          report-inherited-work: true
+        routes:
+          pushed: open-pr
+          no-changes-with-handoff: open-pr
+          no-changes:
+            end: blocked
+          unavailable-revision:
+            end: blocked
+
+      open-pr:
+        operation: open-pull-request        # title: fixed runtime template over the issue title
+        with:
+          body: implement.done.summary
+          draft: false
+          requires: [run-validation: passed]
+        routes:
+          opened: auto-merge
+          already-open: auto-merge
+          requirement-unmet: hard-handoff
+          # The inherited head the Continuation claimed is gone (moved,
+          # missing or unverifiable): nothing to publish, no retry.
+          unavailable-revision:
+            end: blocked
+
+      # GitHub native auto-merge (ADR 0039, contract §10.9). The Worker never
+      # merges: GitHub merges once the repository's own gate (branch
+      # protection, required checks and reviews) is satisfied. `method` is a
+      # parameter: match how the repository merges pull requests. Where
+      # auto-merge cannot be enabled (repository setting off, an ineligible
+      # pull request) the result is `unavailable` and the pull request stays
+      # open for a human; the Attempt still ends `completed`. A human who
+      # turns auto-merge off is never overridden by a later Attempt. A pull
+      # request that goes red or conflicting stays open with auto-merge
+      # armed; merge-v4 (`agent:merge`) repairs it, and its pushes keep
+      # auto-merge armed.
+      auto-merge:
+        operation: enable-auto-merge
+        with:
+          method: merge
+          requires: [run-validation: passed]
+        routes:
+          enabled:
+            end: completed
+          already-enabled:
+            end: completed
+          unavailable:
+            end: completed
+          requirement-unmet: hard-handoff
+
+      explain-blocked:
+        operation: post-comment
+        with:
+          body: implement.blocked.reason
+        routes:
+          posted:
+            end: blocked
+
+      # AI-assisted Handoff: a protected budget carved out of the Attempt
+      # Ceiling. Work Pool = 5 USD / 5,000,000 effective-tokens / 570 tool
+      # calls / 45 minutes. Its note is written for the next round's agent
+      # and for a human alike, and it opens with the inherited `implement`
+      # conversation (see the Routes above). `effective-tokens` must hold one
+      # maximal Admission hold: >= context-threshold-tokens - 2,000 +
+      # output-cap-tokens of the pin.
+      ai-handoff:
+        agent:
+          instructions:
+            - prompt: prompts/implement-handoff.md
+          tools: [workspace-read]
+          inputs:
+            - implement.facts
+          results:
+            handoff:
+              note: document
+        reserved: true
+        limits:
+          cost-usd: 2
+          effective-tokens: 1000000
+          tool-calls: 30
+          wall-clock-minutes: 15
+        context-thresholds:
+          hard-tokens: 400000               # the soft receiver is hard-only
+        routes:
+          handoff: handoff-push
+          hard-context-threshold: hard-handoff
+
+      # Publishes the note with the work as a Round Handoff: `pushed` from the
+      # just-pushed revision, `no-changes` from the revision the remote
+      # already serves. The note lands in the terminal comment on the issue.
+      handoff-push:
+        operation: commit-and-push
+        routes:
+          pushed:
+            end: unfinished
+            round-handoff:
+              kind: ai-assisted
+              note: ai-handoff.handoff.note
+          no-changes:
+            end: unfinished
+            round-handoff:
+              kind: ai-assisted
+              note: ai-handoff.handoff.note
+
+      # Hard Handoff: no model, push whatever exists. The Round Handoff note
+      # is composed by the runtime from the Execution Summaries.
+      hard-handoff:
+        operation: commit-and-push
+        routes:
+          pushed:
+            end: unfinished
+            round-handoff:
+              kind: hard
+          no-changes:
+            end: unfinished
+            round-handoff:
+              kind: hard
+          error:
+            end: failed
+          limit-exceeded:
+            end: failed                     # must override the default (no self-cycle)
