@@ -16,9 +16,6 @@ They were extracted on 2026-12-02 from the agent-forge instances
 `agent-coding-agent-rex` and `agent-simple-coding-agent-rex` (`merge` from the
 latter, which adds the CI gates and the CI Resume), with every value specific
 to those repositories turned into a parameter or moved to the project notes.
-`implement-01-v4/` is an older draft: it fails validation from coding-agent
-v0.5.5 on (`open-pr` lacks the `unavailable-revision` route); use
-`implement-v4/`.
 
 ## Layout
 
