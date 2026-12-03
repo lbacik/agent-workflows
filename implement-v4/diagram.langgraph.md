@@ -55,7 +55,7 @@ graph TD;
 	\7eend\2efailed --> __end__;
 	\7eend\2eunfinished --> __end__;
 	classDef default fill:#f2f0ff,stroke:#7c6fd6,color:#1f2328,line-height:1.2
-	classDef first fill-opacity:0
+	classDef first fill:#ffffff,stroke:#7c6fd6,color:#1f2328
 	classDef last fill:#bfb6fc,stroke:#7c6fd6,color:#1f2328
 
 ```
