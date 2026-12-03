@@ -108,12 +108,12 @@ flowchart TD
   s_post_note -.->|"limit-exceeded"| end_unfinished
   s_post_note -->|"posted"| end_unfinished
   end_blocked([blocked])
-  style end_blocked fill:#fff3cd,stroke:#d39e00
+  style end_blocked fill:#fff3cd,stroke:#d39e00,color:#1f2328
   end_completed([completed])
-  style end_completed fill:#d4edda,stroke:#28a745
+  style end_completed fill:#d4edda,stroke:#28a745,color:#1f2328
   end_failed([failed])
-  style end_failed fill:#f8d7da,stroke:#dc3545
+  style end_failed fill:#f8d7da,stroke:#dc3545,color:#1f2328
   end_unfinished([unfinished])
-  style end_unfinished fill:#d1ecf1,stroke:#17a2b8
+  style end_unfinished fill:#d1ecf1,stroke:#17a2b8,color:#1f2328
 ```
 
