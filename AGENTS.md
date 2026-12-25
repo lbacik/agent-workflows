@@ -24,6 +24,7 @@ for changing the definitions.
 | a new possible Relay | a row in "Relays": sender change, label, minimum version, what a human does without it |
 | a feature that needs a newer coding-agent | the minimum version in the definitions table, "Relays" and the `workflow.yml` header |
 | a value deployments may set | "Parameters" |
+| an operation or feature a Code Host or Issue Tracker may lack | "Targets"; check coding-agent's documented scope, `config validate` does not detect it |
 | steps or Routes | regenerate the diagrams ("Diagrams") |
 | a new definition | the definitions table and "Composing a deployment" |
 

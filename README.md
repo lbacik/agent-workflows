@@ -181,6 +181,51 @@ must be declared in the same file, so a standalone definition cannot name one.
 - Only the runtime applies a Relay Label. Applied by a human, it authorises
   nothing.
 
+## Targets
+
+The definitions are written for GitHub as both the Issue Tracker and the Code
+Host, as `version: 4` with a flat `target`. coding-agent v0.5.12+ also runs
+`version: 5`, which splits `target` into `code-host` and `tracker`. It accepts
+two pairs only:
+
+| Code Host | Issue Tracker | coding-agent | Definitions |
+| --- | --- | --- | --- |
+| GitHub | GitHub | `version: 4`, or `version: 5` from v0.5.12 | all, with every Relay |
+| GitLab Self-Managed | Jira Cloud | `version: 5` from v0.5.12, a pilot (lbacik/coding-agent#835 is its open live acceptance) | none yet |
+
+GitHub with Jira, and GitLab with GitLab Issues, are refused by
+`config validate`.
+
+**`config validate` does not show that a definition fits a pair.** With a
+Jira and GitLab `target` all three definitions pass it, but they rely on
+features outside the pilot's scope (lbacik/coding-agent#827):
+
+| Definition | Outside the Jira and GitLab scope |
+| --- | --- |
+| `implement-v4` | auto-merge, Round Handoff, delivery of inherited work |
+| `triage-v4` | delivery in a draft pull request |
+| `merge-v4` | the whole Workflow: merge request input, CI Status, CI Resume |
+
+So do not retarget these definitions to Jira and GitLab, and do not enable a
+Relay there. That pair needs definitions of its own.
+
+On GitHub, `version: 4` stays the default. `version: 5` changes only the shape
+of `target`; the steps stay as they are:
+
+```yaml
+version: 5
+target:
+  code-host: {kind: github, repository: OWNER/REPO, token-env: GITHUB_TOKEN}
+  base-branch: main
+```
+
+Do not switch a running deployment while it has unfinished work: coding-agent
+refuses to start. Drain it first.
+
+The three definitions, alone and composed with both Relays, were checked in
+this shape on 2026-12-25 with
+`config validate` from coding-agent v0.5.13.
+
 ## Validating
 
 From a coding-agent checkout at the deployment's `CODING_AGENT_REF`:
