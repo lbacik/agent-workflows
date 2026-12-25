@@ -10,7 +10,7 @@ its built-in templates.
 | --- | --- | --- | --- | --- |
 | [implement-v4](implement-v4/) | `implement` | issue labelled `ready-for-agent` (or relayed under `relay:implement`) | pull request with auto-merge armed | v0.5.6+ |
 | [triage-v4](triage-v4/) | `triage` | issue labelled `agent:triage` | triage document on the issue and in a draft pull request; `triaged`, `needs-info` or `ready-for-human` | v0.5.5+ |
-| [merge-v4](merge-v4/) | `merge` | same-repository, non-draft pull request labelled `agent:merge` whose CI is `red` or `none` | the same pull request fixed and/or merged with its base, confirmed by CI through a CI Resume | v0.5.6+ |
+| [merge-v4](merge-v4/) | `merge` | same-repository, non-draft pull request labelled `agent:merge` (or relayed under `relay:merge`) whose CI is `red` or `none` | the same pull request fixed and/or merged with its base, confirmed by CI through a CI Resume | v0.5.7+ |
 
 They were extracted on 2026-12-02 from the agent-forge instances
 `agent-coding-agent-rex` and `agent-simple-coding-agent-rex` (`merge` from the
@@ -88,8 +88,8 @@ reproduce them byte for byte.
 
 ## Parameters
 
-A deployment sets these and nothing else; everything not listed is part of the
-definition.
+A deployment sets these, plus the [Relays](#relays) it enables, and nothing
+else; everything not listed is part of the definition.
 
 | Key | Default | Notes |
 | --- | --- | --- |
@@ -105,8 +105,8 @@ definition.
 
 Labels are part of the definitions: `ready-for-agent`, `relay:implement`,
 `round-finished` (implement); `agent:triage`, `triaged`, `needs-info`
-(triage); `agent:merge`, `ci-resume:merge` (merge); `ready-for-human` and
-`wontfix` everywhere.
+(triage); `agent:merge`, `relay:merge`, `ci-resume:merge` (merge);
+`ready-for-human` and `wontfix` everywhere.
 
 ## Project notes
 
@@ -144,17 +144,87 @@ definitions:
 5. `skill-policy.json`: the union of the `reviews` (identical where members
    repeat), in the `include` order.
 6. `prompts/`: union; `project-notes.md` once, written for the repository.
-7. With `triage` and `implement` together, add the Relay to `triage`:
-   `outcomes.completed: {labels: [triaged], relay: implement}`. Standalone,
-   `triage` cannot declare it, and a maintainer moves a triaged issue on.
+7. Relays: add the ones the operator chooses from [Relays](#relays).
 
-`implement` cannot relay its pull request to `merge` (a Relay never reaches a
-`pull-request` Workflow, lbacik/coding-agent#780): a human applies
-`agent:merge`.
+The deployment needs the newest coding-agent version that any of its
+definitions or Relays requires.
 
-A composition of all three definitions with the Relay was checked on
-2026-12-02 against coding-agent v0.5.6: `config validate` for each Workflow,
-`prepare-skill-bundle --mode install` and `verify-skill-bundle`.
+Checked on 2026-12-24 against coding-agent v0.5.7 (`config validate` for each
+Workflow, `prepare-skill-bundle --mode install`, `verify-skill-bundle`): each
+definition alone, `implement` + `triage` and `implement` + `merge` with their
+Relay, and all three with no Relay and with both.
+
+## Relays
+
+A Relay passes the work of one Workflow to the next without a human
+relabelling it. This section is the complete list of the Relays these
+definitions support. They are optional and all off by default: a Relay target
+must be declared in the same file, so a standalone definition cannot name one.
+
+| Relay | Set on the sender | Relay Label | coding-agent | Without it |
+| --- | --- | --- | --- | --- |
+| `triage` → `implement` | `workflows.triage.outcomes.completed: {labels: [triaged], relay: implement}` | `relay:implement` | v0.5.6+ | a maintainer moves a triaged issue on with `ready-for-agent` |
+| `implement` → `merge` | `workflows.implement.outcomes.completed: {labels: [], relay: merge}` | `relay:merge` | v0.5.7+ | a human applies `agent:merge` to a pull request that needs it |
+
+- A Relay is available only when the deployment includes both of its
+  Workflows. Each one is independent of the other.
+- The sender's `outcomes.completed` is the only change. The receiver already
+  declares its Relay Label as `input.relay-label`, which is harmless without a
+  sender.
+- **Each Relay removes a human checkpoint**, so enabling one is the operator's
+  decision; whoever composes the deployment asks, and never enables one
+  silently. With both, one `agent:triage` label can lead to a merged pull
+  request.
+- `implement` → `merge` hands over the delivery pull request, not the issue.
+  `merge` claims it only while its CI is `red` or `none`; until then it waits
+  untouched, and a green one is left to the auto-merge `implement` armed.
+- Only the runtime applies a Relay Label. Applied by a human, it authorises
+  nothing.
+
+## Targets
+
+The definitions are written for GitHub as both the Issue Tracker and the Code
+Host, as `version: 4` with a flat `target`. coding-agent v0.5.12+ also runs
+`version: 5`, which splits `target` into `code-host` and `tracker`. It accepts
+two pairs only:
+
+| Code Host | Issue Tracker | coding-agent | Definitions |
+| --- | --- | --- | --- |
+| GitHub | GitHub | `version: 4`, or `version: 5` from v0.5.12 | all, with every Relay |
+| GitLab Self-Managed | Jira Cloud | `version: 5` from v0.5.12, a pilot (lbacik/coding-agent#835 is its open live acceptance) | none yet |
+
+GitHub with Jira, and GitLab with GitLab Issues, are refused by
+`config validate`.
+
+**`config validate` does not show that a definition fits a pair.** With a
+Jira and GitLab `target` all three definitions pass it, but they rely on
+features outside the pilot's scope (lbacik/coding-agent#827):
+
+| Definition | Outside the Jira and GitLab scope |
+| --- | --- |
+| `implement-v4` | auto-merge, Round Handoff, delivery of inherited work |
+| `triage-v4` | delivery in a draft pull request |
+| `merge-v4` | the whole Workflow: merge request input, CI Status, CI Resume |
+
+So do not retarget these definitions to Jira and GitLab, and do not enable a
+Relay there. That pair needs definitions of its own.
+
+On GitHub, `version: 4` stays the default. `version: 5` changes only the shape
+of `target`; the steps stay as they are:
+
+```yaml
+version: 5
+target:
+  code-host: {kind: github, repository: OWNER/REPO, token-env: GITHUB_TOKEN}
+  base-branch: main
+```
+
+Do not switch a running deployment while it has unfinished work: coding-agent
+refuses to start. Drain it first.
+
+The three definitions, alone and composed with both Relays, were checked in
+this shape on 2026-12-25 with
+`config validate` from coding-agent v0.5.13.
 
 ## Validating
 
