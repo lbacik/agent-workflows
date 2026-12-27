@@ -11,8 +11,9 @@ its built-in templates.
 | [implement-v4](implement-v4/) | `implement` | issue labelled `ready-for-agent` (or relayed under `relay:implement`) | pull request with auto-merge armed | v0.5.6+ |
 | [triage-v4](triage-v4/) | `triage` | issue labelled `agent:triage` | triage document on the issue and in a draft pull request; `triaged`, `needs-info` or `ready-for-human` | v0.5.5+ |
 | [merge-v4](merge-v4/) | `merge` | same-repository, non-draft pull request labelled `agent:merge` whose CI is `red` or `none` | the same pull request fixed and/or merged with its base, confirmed by CI through a CI Resume | v0.5.6+ |
+| [review-v4](review-v4/) (optional) | `review` | same-repository, non-draft pull request labelled `agent:review` (or relayed under `relay:review`) | a published code review; auto-merge armed when nothing blocks, `ready-for-human` when something does | v0.5.7+ |
 
-They were extracted on 2026-12-02 from the agent-forge instances
+`implement`, `triage` and `merge` were extracted on 2026-12-02 from the agent-forge instances
 `agent-coding-agent-rex` and `agent-simple-coding-agent-rex` (`merge` from the
 latter, which adds the CI gates and the CI Resume), with every value specific
 to those repositories turned into a parameter or moved to the project notes.
@@ -68,7 +69,7 @@ stay readable in GitHub's dark mode. A plain regeneration drops those colours,
 so regenerate with the whole script:
 
 ```bash
-for id in implement triage merge; do
+for id in implement triage merge review; do
   agent config graph --config $id-v4/workflow.yml --workflow $id \
       --source routes --markdown |
     sed -E 's/^(  style end_[a-z]+ fill:#[0-9a-f]{6},stroke:#[0-9a-f]{6})$/\1,color:#1f2328/' \
@@ -83,8 +84,8 @@ done
 ```
 
 Regenerate after any change to a `workflow.yml`'s steps or Routes. The
-diagrams were checked against coding-agent v0.5.7: the commands above
-reproduce them byte for byte.
+diagrams were checked against coding-agent `8d39236` (0.5.14, not yet released): the
+commands above reproduce them byte for byte.
 
 ## Parameters
 
@@ -95,18 +96,19 @@ definition.
 | --- | --- | --- |
 | `target.repository` | `OWNER/REPO` | placeholder, must be replaced |
 | `target.base-branch` | `main` | |
-| `target.profile` | absent | add `profile: project-profile.yml` when the deployment supplies its own Project Profile (coding-agent ADR 0030); otherwise the Validation Contract is the repository's `docs/agents/project-profile.yml`. `triage` needs none |
-| `models.<pin>` | Muse Spark via LiteLLM (`http://litellm:4000`); `triage-advisor`: OpenAI `gpt-6.1-terra` | route, model, effort, key env, token budgets and prices. Pin ids (`implement`, `triage`, `triage-advisor`, `merge`) stay as they are |
+| `target.profile` | absent | add `profile: project-profile.yml` when the deployment supplies its own Project Profile (coding-agent ADR 0030); otherwise the Validation Contract is the repository's `docs/agents/project-profile.yml`. `triage` and `review` need none |
+| `models.<pin>` | Muse Spark via LiteLLM (`http://litellm:4000`); `triage-advisor` and `review`: OpenAI `gpt-6.1-terra` | route, model, effort, key env, token budgets and prices. Pin ids (`implement`, `triage`, `triage-advisor`, `merge`, `review`) stay as they are |
 | `models.triage-advisor.max-rounds` | `24` | the triage prompts state the same bound (24 rounds, report by the twentieth); change them together |
+| `models.review.max-rounds` | `24` | bounds the Standards and Spec Sub-agents; `review-policy.md` states the same bound |
 | `workflows.*.limits`, step `limits` | rex values | Attempt Ceiling and Step Allowances; every allowance must fit the Work Pool (ceiling minus the reserved `ai-handoff`) |
-| `implement` step `auto-merge`, `with.method` | `merge` | match how the repository merges pull requests |
+| `implement` and `review` step `auto-merge`, `with.method` | `merge` | match how the repository merges pull requests |
 | `merge` `ci.exclude` | absent | CI checks a Worker cannot run and the base branch does not require (e.g. a Docker image build) |
 | `prompts/project-notes.md` | stub | see below |
 
 Labels are part of the definitions: `ready-for-agent`, `relay:implement`,
 `round-finished` (implement); `agent:triage`, `triaged`, `needs-info`
-(triage); `agent:merge`, `ci-resume:merge` (merge); `ready-for-human` and
-`wontfix` everywhere.
+(triage); `agent:merge`, `ci-resume:merge` (merge); `agent:review`, `relay:review`
+(review); `ready-for-human` and `wontfix` everywhere.
 
 ## Project notes
 
@@ -137,9 +139,9 @@ definitions:
 1. `version`, `target`, `worker`: identical in every definition; take one.
 2. `models`: union (the pin ids do not collide).
 3. `skills`: one entry, same `source` and `ref`, `include` lists united in the
-   order implement, triage, merge
+   order implement, triage, merge, review
    (`[implement, tdd, code-review, codebase-design, triage, grilling, domain-modeling]`
-   for all three).
+   for all four; `review` adds no member).
 4. `workflows`: union.
 5. `skill-policy.json`: the union of the `reviews` (identical where members
    repeat), in the `include` order.
@@ -147,14 +149,81 @@ definitions:
 7. With `triage` and `implement` together, add the Relay to `triage`:
    `outcomes.completed: {labels: [triaged], relay: implement}`. Standalone,
    `triage` cannot declare it, and a maintainer moves a triaged issue on.
+8. With `implement` and `review` together, add the Relay to `implement` as
+   described in [Adding review](#adding-review).
 
-`implement` cannot relay its pull request to `merge` (a Relay never reaches a
-`pull-request` Workflow, lbacik/coding-agent#780): a human applies
-`agent:merge`.
+`implement` does not relay its pull request to `merge`: `merge-v4` declares no
+`relay-label`, so a human applies `agent:merge`. (coding-agent can relay a
+delivery pull request to a `pull-request` Workflow since v0.5.7,
+lbacik/coding-agent#780, but an outcome has one Relay target, and `review`
+uses it here.)
 
-A composition of all three definitions with the Relay was checked on
+### Adding review
+
+`review` is optional. Without it, `implement` arms auto-merge itself and
+nothing below applies. With it, every pull request `implement` delivers is
+reviewed on the `review` pin before auto-merge is armed:
+
+```
+implement --relay:review--> review --no blocking findings--> auto-merge armed
+                              |
+                              +--blocking findings--> ready-for-human
+```
+
+Change `implement` in the composed `workflow.yml` (not in `implement-v4`):
+
+1. Add the Relay. `labels` is required, so an empty list stays:
+   `outcomes.completed: {labels: [], relay: review}`.
+2. Delete the `auto-merge` step. Left in place, GitHub could merge the pull
+   request before it is reviewed. The Relay alone does not prevent that, and
+   `config validate` does not notice.
+3. End the Workflow at `open-pr` instead:
+
+   ```yaml
+   open-pr:
+     routes:
+       opened: {end: completed}
+       already-open: {end: completed}
+       # requirement-unmet and unavailable-revision stay as they are
+   ```
+
+4. Run one more Worker, for `--workflow review`, with the key its pin names
+   (`OPENAI_API_KEY` by default).
+5. Recommended: have `implement` quote the issue in the pull request. A
+   `pull-request` Workflow sees the title and body of the pull request, never
+   the issue, so without this the Spec axis judges the change against its
+   author's own summary. Add to the deployment's `project-notes.md`:
+
+   > When you implement an issue, open your `summary` with a
+   > `## Requirements` section that quotes the issue's requirements and
+   > acceptance criteria word for word, before you describe the change.
+
+What to expect:
+
+- **There is no automatic rework.** Blocking findings are published as a
+  review and the pull request gets `ready-for-human`. A `pull-request`
+  Workflow cannot send a Relay, so the findings do not go back to an agent.
+  To review again after a fix, remove `ready-for-human` and apply
+  `agent:review`.
+- **The review does not gate GitHub by itself.** It is a COMMENT review,
+  neither an approval nor a change request. What holds the pull request back
+  is that auto-merge is not armed.
+- **`agent:review` on a pull request a human opened** also arms auto-merge
+  when nothing blocks, if the Agent Identity is that human's account (shared
+  identity). Under a dedicated agent account such a pull request is only
+  reviewed. To never arm it, delete `review`'s `auto-merge` step and route
+  `publish-approved`'s `published` to `{end: completed}`.
+- **CI is not consulted.** A red pull request is reviewed too; auto-merge then
+  waits for green, and a human applies `agent:merge` for `merge` to repair it.
+  What `merge` pushes is reviewed by its own review steps, not by `review`.
+
+A composition of `implement`, `triage` and `merge` with the Relay was checked on
 2026-12-02 against coding-agent v0.5.6: `config validate` for each Workflow,
-`prepare-skill-bundle --mode install` and `verify-skill-bundle`.
+`prepare-skill-bundle --mode install` and `verify-skill-bundle`. `implement`
+with `review`, and all four definitions with both Relays, were checked the
+same way on 2026-12-27: `config validate` against v0.5.7 and `8d39236`
+(0.5.14, not yet released), the Skill Bundle against `8d39236`. These checks
+are static: the review chain has not run against a live repository yet.
 
 ## Validating
 
