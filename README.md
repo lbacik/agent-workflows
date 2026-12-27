@@ -164,10 +164,10 @@ are static.
 (lbacik/agent-workflows#4): six relayed pull requests, and one with a planted
 defect, opened without `implement` and labelled `agent:review`. One was
 approved and got auto-merge armed after its review; six were rejected and got
-`ready-for-human`. Not covered: arming auto-merge on a pull request that could
-already merge (a slow required check prevented that), and the rule in
-`review-policy.md` that unrealistic inputs do not reject, which was added after
-the run.
+`ready-for-human`. Five of the rejected ones were then reviewed again under
+the rule in `review-policy.md` that unrealistic inputs do not reject: two were
+approved and three rejected. Not covered: arming auto-merge on a pull request
+that could already merge (a slow required check prevented that).
 
 ## Relays
 
