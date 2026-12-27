@@ -6,11 +6,13 @@
 # Extracted from the agent-forge instance agent-simple-coding-agent-rex
 # (2026-12-02; its `merge` extends agent-coding-agent-rex's with the CI
 # gates), with every target-specific value replaced by a parameter (see
-# ../README.md). Requires coding-agent v0.5.6 or newer:
-# `read-ci-status`, `input.ci-status`, `ci` (ADR 0040) and `ci-resume`
-# (ADR 0041); `update-from-base` (ADR 0034) arrived in v0.4.10.
+# ../README.md). Requires coding-agent v0.5.7 or newer:
+# `input.relay-label` on a `pull-request` Workflow (contract §22) arrived in
+# v0.5.7; `read-ci-status`, `input.ci-status`, `ci` (ADR 0040) and
+# `ci-resume` (ADR 0041) in v0.5.6; `update-from-base` (ADR 0034) in
+# v0.4.10.
 #
-# Two ways in:
+# Three ways in:
 #   - Selection: a human applies `agent:merge` to a same-repository,
 #     non-draft pull request. It is claimed only while the CI Status of its
 #     head is `red` or `none` (`input.ci-status`); otherwise it is left
@@ -22,6 +24,11 @@
 #     already ran CI and conflicts only later keeps that head's result, so a
 #     green-then-conflicting pull request is not selected
 #     (lbacik/coding-agent#780).
+#   - Relay: where the deployment composes implement-v4 with this definition
+#     and enables the Relay, a `completed` implement hands its delivery pull
+#     request here under the Relay Label `relay:merge`. The same
+#     `input.ci-status` filter applies: the pull request waits, untouched,
+#     until its CI is `red` or `none`; a green one is left to its auto-merge.
 #   - CI Resume: after this Workflow pushes (a fix or a merge commit), the
 #     read of its own head is `pending` or `none`, so the Attempt ends
 #     `unfinished` and the runtime applies `ci-resume:merge` in place of the
@@ -30,10 +37,11 @@
 #     red runs another round. At most two resumes per human authorisation; a
 #     push by anyone else lapses the offer.
 #
-# `agent:merge` is deliberately not a `relay:*` name: a Relay can never
-# reach a `pull-request` Workflow (validation refuses one at either end), so
-# implement-v4 cannot hand its pull request here; a human applies the
-# label (lbacik/coding-agent#780).
+# A Relay Label authorises only with the trusted Relay record in the newest
+# terminal comment; a human-applied `relay:merge` authorises nothing (a human
+# uses `agent:merge`). Declaring the Relay Label without a sender is valid
+# and harmless. This Workflow cannot send a Relay itself: only an `issue`
+# Workflow can. See "Relays" in ../README.md.
 #
 # What the Worker does, each only when needed:
 #   1. Red: the Validation Contract runs on the head. A failure goes to
@@ -120,6 +128,7 @@ workflows:
     input:
       type: pull-request
       label: agent:merge                  # Selection Label (human-applied, checked)
+      relay-label: relay:merge            # receives implement-v4's Relay
       exclude: [ready-for-human, wontfix]
       drafts: exclude                     # triage's draft pull requests never enter
       ci-status: [red, none]              # claim only a red head or one with no CI (ADR 0040)

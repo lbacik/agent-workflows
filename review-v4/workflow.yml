@@ -15,8 +15,8 @@
 #     non-draft pull request, whoever wrote it.
 #   - Relay: where the deployment composes this definition with
 #     implement-v4, a `completed` implement Attempt relays its delivery pull
-#     request here under `relay:review` (contract §22; ../README.md,
-#     "Adding review"). A human-applied `relay:review` authorises nothing.
+#     request here under `relay:review` (contract §22; "Relays" in
+#     ../README.md). A human-applied `relay:review` authorises nothing.
 #
 # It only reviews: no step can write to the workspace or push. The review is
 # published as a COMMENT review (GitHub "approve" and "request changes" are

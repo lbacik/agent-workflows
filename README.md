@@ -10,7 +10,7 @@ its built-in templates.
 | --- | --- | --- | --- | --- |
 | [implement-v4](implement-v4/) | `implement` | issue labelled `ready-for-agent` (or relayed under `relay:implement`) | pull request with auto-merge armed | v0.5.6+ |
 | [triage-v4](triage-v4/) | `triage` | issue labelled `agent:triage` | triage document on the issue and in a draft pull request; `triaged`, `needs-info` or `ready-for-human` | v0.5.5+ |
-| [merge-v4](merge-v4/) | `merge` | same-repository, non-draft pull request labelled `agent:merge` whose CI is `red` or `none` | the same pull request fixed and/or merged with its base, confirmed by CI through a CI Resume | v0.5.6+ |
+| [merge-v4](merge-v4/) | `merge` | same-repository, non-draft pull request labelled `agent:merge` (or relayed under `relay:merge`) whose CI is `red` or `none` | the same pull request fixed and/or merged with its base, confirmed by CI through a CI Resume | v0.5.7+ |
 | [review-v4](review-v4/) (optional) | `review` | same-repository, non-draft pull request labelled `agent:review` (or relayed under `relay:review`) | a published code review; auto-merge armed when nothing blocks, `ready-for-human` when something does | v0.5.7+ |
 
 `implement`, `triage` and `merge` were extracted on 2026-12-02 from the agent-forge instances
@@ -84,13 +84,13 @@ done
 ```
 
 Regenerate after any change to a `workflow.yml`'s steps or Routes. The
-diagrams were checked against coding-agent `8d39236` (0.5.14, not yet released): the
-commands above reproduce them byte for byte.
+diagrams were checked against coding-agent `8d39236` (0.5.14, not yet
+released): the commands above reproduce them byte for byte.
 
 ## Parameters
 
-A deployment sets these and nothing else; everything not listed is part of the
-definition.
+A deployment sets these, plus the [Relays](#relays) it enables, and nothing
+else; everything not listed is part of the definition.
 
 | Key | Default | Notes |
 | --- | --- | --- |
@@ -107,8 +107,9 @@ definition.
 
 Labels are part of the definitions: `ready-for-agent`, `relay:implement`,
 `round-finished` (implement); `agent:triage`, `triaged`, `needs-info`
-(triage); `agent:merge`, `ci-resume:merge` (merge); `agent:review`, `relay:review`
-(review); `ready-for-human` and `wontfix` everywhere.
+(triage); `agent:merge`, `relay:merge`, `ci-resume:merge` (merge);
+`agent:review`, `relay:review` (review); `ready-for-human` and `wontfix`
+everywhere.
 
 ## Project notes
 
@@ -146,23 +147,53 @@ definitions:
 5. `skill-policy.json`: the union of the `reviews` (identical where members
    repeat), in the `include` order.
 6. `prompts/`: union; `project-notes.md` once, written for the repository.
-7. With `triage` and `implement` together, add the Relay to `triage`:
-   `outcomes.completed: {labels: [triaged], relay: implement}`. Standalone,
-   `triage` cannot declare it, and a maintainer moves a triaged issue on.
-8. With `implement` and `review` together, add the Relay to `implement` as
-   described in [Adding review](#adding-review).
+7. Relays: add the ones the operator chooses from [Relays](#relays).
 
-`implement` does not relay its pull request to `merge`: `merge-v4` declares no
-`relay-label`, so a human applies `agent:merge`. (coding-agent can relay a
-delivery pull request to a `pull-request` Workflow since v0.5.7,
-lbacik/coding-agent#780, but an outcome has one Relay target, and `review`
-uses it here.)
+The deployment needs the newest coding-agent version that any of its
+definitions or Relays requires.
 
-### Adding review
+Checked on 2026-12-24 against coding-agent v0.5.7 (`config validate` for each
+Workflow, `prepare-skill-bundle --mode install`, `verify-skill-bundle`): each
+definition alone, `implement` + `triage` and `implement` + `merge` with their
+Relay, and all three with no Relay and with both. Checked the same way on
+2026-12-27: `review` alone, `implement` + `review` with their Relay, and all
+four with no Relay and with `triage` → `implement` → `review`. These checks
+are static; no Relay to `review` has run against a live repository yet.
 
-`review` is optional. Without it, `implement` arms auto-merge itself and
-nothing below applies. With it, every pull request `implement` delivers is
-reviewed on the `review` pin before auto-merge is armed:
+## Relays
+
+A Relay passes the work of one Workflow to the next without a human
+relabelling it. This section is the complete list of the Relays these
+definitions support. They are optional and all off by default: a Relay target
+must be declared in the same file, so a standalone definition cannot name one.
+
+| Relay | Set on the sender | Relay Label | coding-agent | Without it |
+| --- | --- | --- | --- | --- |
+| `triage` → `implement` | `workflows.triage.outcomes.completed: {labels: [triaged], relay: implement}` | `relay:implement` | v0.5.6+ | a maintainer moves a triaged issue on with `ready-for-agent` |
+| `implement` → `merge` | `workflows.implement.outcomes.completed: {labels: [], relay: merge}` | `relay:merge` | v0.5.7+ | a human applies `agent:merge` to a pull request that needs it |
+| `implement` → `review` | `workflows.implement.outcomes.completed: {labels: [], relay: review}`, and no `auto-merge` step: see [below](#implement--review) | `relay:review` | v0.5.7+ | a human applies `agent:review`; `implement` has already armed auto-merge, so GitHub may merge first |
+
+- A Relay is available only when the deployment includes both of its
+  Workflows. An outcome has one Relay target, so `implement` relays to `merge`
+  or to `review`, never to both; otherwise they are independent.
+- The sender's `outcomes.completed` is the only change, except for
+  `implement` → `review`. The receiver already
+  declares its Relay Label as `input.relay-label`, which is harmless without a
+  sender.
+- **Each Relay removes a human checkpoint**, so enabling one is the operator's
+  decision; whoever composes the deployment asks, and never enables one
+  silently. With `triage` → `implement` and either of the other two, one
+  `agent:triage` label can lead to a merged pull request.
+- `implement` → `merge` hands over the delivery pull request, not the issue.
+  `merge` claims it only while its CI is `red` or `none`; until then it waits
+  untouched, and a green one is left to the auto-merge `implement` armed.
+- Only the runtime applies a Relay Label. Applied by a human, it authorises
+  nothing.
+
+### `implement` → `review`
+
+With this Relay every pull request `implement` delivers is reviewed on the
+`review` pin before auto-merge is armed:
 
 ```
 implement --relay:review--> review --no blocking findings--> auto-merge armed
@@ -170,14 +201,13 @@ implement --relay:review--> review --no blocking findings--> auto-merge armed
                               +--blocking findings--> ready-for-human
 ```
 
-Change `implement` in the composed `workflow.yml` (not in `implement-v4`):
+It needs more than the Relay itself. In the composed `workflow.yml`, never in
+`implement-v4`:
 
-1. Add the Relay. `labels` is required, so an empty list stays:
-   `outcomes.completed: {labels: [], relay: review}`.
-2. Delete the `auto-merge` step. Left in place, GitHub could merge the pull
-   request before it is reviewed. The Relay alone does not prevent that, and
-   `config validate` does not notice.
-3. End the Workflow at `open-pr` instead:
+1. Delete `implement`'s `auto-merge` step. Left in place, GitHub could merge
+   the pull request before it is reviewed, and `config validate` does not
+   notice.
+2. End the Workflow at `open-pr` instead:
 
    ```yaml
    open-pr:
@@ -187,9 +217,7 @@ Change `implement` in the composed `workflow.yml` (not in `implement-v4`):
        # requirement-unmet and unavailable-revision stay as they are
    ```
 
-4. Run one more Worker, for `--workflow review`, with the key its pin names
-   (`OPENAI_API_KEY` by default).
-5. Recommended: have `implement` quote the issue in the pull request. A
+3. Recommended: have `implement` quote the issue in the pull request. A
    `pull-request` Workflow sees the title and body of the pull request, never
    the issue, so without this the Spec axis judges the change against its
    author's own summary. Add to the deployment's `project-notes.md`:
@@ -217,13 +245,51 @@ What to expect:
   waits for green, and a human applies `agent:merge` for `merge` to repair it.
   What `merge` pushes is reviewed by its own review steps, not by `review`.
 
-A composition of `implement`, `triage` and `merge` with the Relay was checked on
-2026-12-02 against coding-agent v0.5.6: `config validate` for each Workflow,
-`prepare-skill-bundle --mode install` and `verify-skill-bundle`. `implement`
-with `review`, and all four definitions with both Relays, were checked the
-same way on 2026-12-27: `config validate` against v0.5.7 and `8d39236`
-(0.5.14, not yet released), the Skill Bundle against `8d39236`. These checks
-are static: the review chain has not run against a live repository yet.
+## Targets
+
+The definitions are written for GitHub as both the Issue Tracker and the Code
+Host, as `version: 4` with a flat `target`. coding-agent v0.5.12+ also runs
+`version: 5`, which splits `target` into `code-host` and `tracker`. It accepts
+two pairs only:
+
+| Code Host | Issue Tracker | coding-agent | Definitions |
+| --- | --- | --- | --- |
+| GitHub | GitHub | `version: 4`, or `version: 5` from v0.5.12 | all, with every Relay |
+| GitLab Self-Managed | Jira Cloud | `version: 5` from v0.5.12, a pilot (lbacik/coding-agent#835 is its open live acceptance) | none yet |
+
+GitHub with Jira, and GitLab with GitLab Issues, are refused by
+`config validate`.
+
+**`config validate` does not show that a definition fits a pair.** With a
+Jira and GitLab `target` all four definitions pass it, but they rely on
+features outside the pilot's scope (lbacik/coding-agent#827):
+
+| Definition | Outside the Jira and GitLab scope |
+| --- | --- |
+| `implement-v4` | auto-merge, Round Handoff, delivery of inherited work |
+| `triage-v4` | delivery in a draft pull request |
+| `merge-v4` | the whole Workflow: merge request input, CI Status, CI Resume |
+| `review-v4` | the whole Workflow: merge request input, `publish-review`, auto-merge |
+
+So do not retarget these definitions to Jira and GitLab, and do not enable a
+Relay there. That pair needs definitions of its own.
+
+On GitHub, `version: 4` stays the default. `version: 5` changes only the shape
+of `target`; the steps stay as they are:
+
+```yaml
+version: 5
+target:
+  code-host: {kind: github, repository: OWNER/REPO, token-env: GITHUB_TOKEN}
+  base-branch: main
+```
+
+Do not switch a running deployment while it has unfinished work: coding-agent
+refuses to start. Drain it first.
+
+`implement`, `triage` and `merge`, alone and composed with both Relays, were
+checked in this shape on 2026-12-25 with `config validate` from coding-agent
+v0.5.13; `review`, alone and composed with `implement`, on 2026-12-27.
 
 ## Validating
 
