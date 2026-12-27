@@ -1,0 +1,231 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/lbacik/coding-agent/main/schemas/workflow-v4.schema.json
+#
+# review-v4: the `review` Workflow (a pull request in, a published code
+# review out) as a standalone Workflow Configuration (`version: 4`) for
+# coding-agent. Requires coding-agent v0.5.7 or newer: a Relay reaches a
+# `pull-request` Workflow (lbacik/coding-agent#780) and `enable-auto-merge`
+# acts on an Input pull request (ADR 0042) from that release.
+#
+# It is optional. implement-v4 already runs the `code-review` skill inside
+# its own conversation; this Workflow is an independent second review in a
+# fresh context, on its own (typically stronger) model.
+#
+# Two ways in:
+#   - Selection: a human applies `agent:review` to a same-repository,
+#     non-draft pull request, whoever wrote it.
+#   - Relay: where the deployment composes this definition with
+#     implement-v4, a `completed` implement Attempt relays its delivery pull
+#     request here under `relay:review` (contract §22; "Relays" in
+#     ../README.md). A human-applied `relay:review` authorises nothing.
+#
+# It only reviews: no step can write to the workspace or push. The review is
+# published as a COMMENT review (GitHub "approve" and "request changes" are
+# not in the operation catalog), so it never satisfies or blocks a branch
+# protection rule by itself. Then:
+#   - approved: native auto-merge is armed and the Attempt ends `completed`.
+#     Only a pull request written by the Agent Identity can be armed; any
+#     other one stays open for its author;
+#   - rejected: the Attempt ends `blocked` (ready-for-human). No other path
+#     ends `blocked`, so a later Relay to a fixing Workflow can hang on that
+#     outcome alone. Today a `pull-request` Workflow cannot send a Relay.
+#
+# The Workflow has no Validation Contract and needs no Project Profile
+# (coding-agent ADR 0037): tests and checks are CI's job.
+#
+# Validate with (static, no secrets, no GitHub writes):
+#   agent config validate --config workflow.yml --workflow review
+#
+# Composition: see ../README.md. `version`, `target`, `worker` are identical
+# in every definition; the `review` pin and the prompt file names are
+# distinct; `skills` adds nothing to implement-v4's or merge-v4's members.
+
+version: 4
+
+target:
+  kind: github
+  repository: OWNER/REPO                # parameter: the Target Repository
+  base-branch: main                     # parameter
+  token-env: GITHUB_TOKEN
+
+models:
+  # The Attempt's one Pinned Model; the Standards and Spec Sub-agents run on
+  # it too. Every value here is a parameter; the constraints are in
+  # coding-agent's docs/ops/workflow-configuration.md. Default: the same
+  # model as triage-v4's Advisor, stronger than the pin that implements.
+  review:
+    provider: openai
+    model: gpt-6.1-terra
+    endpoint: responses
+    effort: high
+    api-key-env: OPENAI_API_KEY
+    context-window-tokens: 1050000
+    context-threshold-tokens: 300000
+    output-cap-tokens: 32000
+    prices-usd-per-mtok: {input: 1.00, output: 5.00, cache-read: 0.05, cache-write: 1.25}
+    # Round bound for every Sub-agent (default 8, at most 32): a reviewer
+    # reads a whole pull request. prompts/review-policy.md states the same
+    # bound (24 rounds, report by the twentieth): keep them in step.
+    max-rounds: 24
+
+# Skill Bundle membership. Pinned at the commit skill-policy.json was
+# reviewed against: bumping `ref` means re-reviewing the policy.
+skills:
+  - source: git+https://github.com/mattpocock/skills.git
+    ref: 3cca18b368ae95cdbdebbff572ccafa662551015
+    include: [code-review]
+
+worker:
+  poll-interval-seconds: 60             # idle sleep between sweeps (spends the owner's rate limit)
+  shutdown-grace-seconds: 30            # keep below compose.yaml's stop_grace_period (60s)
+
+workflows:
+
+  review:
+    model: review
+    input:
+      type: pull-request
+      label: agent:review                 # Selection Label (human-applied, checked)
+      relay-label: relay:review           # receives implement-v4's Relay; harmless without a sender
+      exclude: [ready-for-human, wontfix]
+      drafts: exclude                     # triage's draft pull requests never enter
+    limits:                               # Attempt Ceiling (parameter)
+      # Work Pool = 7 USD / 3,500,000 effective-tokens / 280 tool calls /
+      # 40 minutes (ceiling minus the reserved `ai-handoff`).
+      cost-usd: 8
+      effective-tokens: 4000000           # excludes prompt-cache reads
+      tool-calls: 300
+      wall-clock-minutes: 45
+    max-parallel-subagents: 2             # code-review fans out Standards + Spec reviewers
+    outcomes:                             # `completed` gets no end label
+      blocked: {labels: [ready-for-human]}      # the review rejected the pull request, nothing else
+      unfinished: {labels: [ready-for-human]}
+      failed: {labels: [ready-for-human]}
+      internal-failure: {labels: [ready-for-human]}
+      # Runtime-only endings: `drift` covers someone pushing to the pull
+      # request or retargeting it during the review.
+      interrupted: {labels: [ready-for-human]}
+      drift: {labels: [ready-for-human]}
+
+    start: review
+    defaults:
+      max-executions: 1
+      routes:
+        error:
+          end: failed
+        limit-exceeded:
+          end: unfinished
+
+    steps:
+
+      # The `code-review` skill over the whole pull request. The policy
+      # prompt maps the skill to an unattended run and says which findings
+      # reject. Read-only except `shell`, which the policy limits to
+      # read-only Git commands.
+      review:
+        agent:
+          instructions:
+            - skill: code-review
+            - prompt: prompts/review-policy.md
+          tools: [workspace-read, shell, subagents]
+          results:
+            approved:
+              summary: document                   # published as the review
+            rejected:
+              findings: document                  # published as the review
+        context-thresholds:
+          hard-tokens: 300000
+          soft-tokens: 200000
+        routes:
+          approved: publish-approved
+          rejected: publish-rejected
+          soft-context-threshold:
+            step: ai-handoff
+            inherit-conversation: true
+          limit-exceeded:
+            step: ai-handoff
+            inherit-conversation: true
+          hard-context-threshold:
+            end: unfinished
+
+      # One retry each: losing a finished review to a failed write would
+      # waste the whole Attempt.
+      publish-approved:
+        operation: publish-review
+        with:
+          body: review.approved.summary
+        max-executions: 2
+        routes:
+          published: auto-merge
+          stale-head:
+            end: failed                           # the head moved: this review is about another revision
+          error: publish-approved
+          limit-exceeded:
+            end: failed
+
+      publish-rejected:
+        operation: publish-review
+        with:
+          body: review.rejected.findings
+        max-executions: 2
+        routes:
+          published:
+            end: blocked
+          stale-head:
+            end: failed
+          error: publish-rejected
+          limit-exceeded:
+            end: failed
+
+      # GitHub native auto-merge on the Input pull request (ADR 0042,
+      # contract §10.9): GitHub merges once the repository's own gate is
+      # satisfied. `unavailable` covers a pull request the Agent Identity did
+      # not write and a repository with auto-merge off; it stays open for a
+      # human. A human who turned auto-merge off is never overridden.
+      # `method` is a parameter: match how the repository merges.
+      auto-merge:
+        operation: enable-auto-merge
+        with:
+          method: merge
+        routes:
+          enabled:
+            end: completed
+          already-enabled:
+            end: completed
+          unavailable:
+            end: completed
+
+      # AI-assisted Handoff: a protected budget carved out of the Attempt
+      # Ceiling. It inherits the review's conversation and writes down what
+      # was found so far. Not a verdict: nothing is armed after it.
+      ai-handoff:
+        agent:
+          instructions:
+            - prompt: prompts/review-handoff.md
+          tools: [workspace-read]
+          inputs:
+            - review.facts
+          results:
+            handoff:
+              note: document
+        reserved: true
+        limits:
+          cost-usd: 1
+          effective-tokens: 500000
+          tool-calls: 20
+          wall-clock-minutes: 5
+        context-thresholds:
+          hard-tokens: 400000                     # the soft receiver is hard-only
+        routes:
+          handoff: post-note
+          hard-context-threshold:
+            end: unfinished
+          error:
+            end: unfinished
+
+      post-note:
+        operation: post-comment
+        with:
+          body: ai-handoff.handoff.note
+        routes:
+          posted:
+            end: unfinished
