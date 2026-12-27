@@ -79,6 +79,11 @@ Say in the finding who produces it.
   it on purpose and it leads to a security hole, lost or corrupted data, or
   an outage. Refusing it with an ordinary error is none of these.
 
+Missing tests reject only when a case the spec lists, or a whole kind of case it
+asks for, has no test. Words such as "every" or "all" do not ask for an
+exhaustive list of values: one more example of a kind that is already tested is
+a judgement call.
+
 Findings that are true but not realistic, baseline smells, style preferences,
 harmless extras and ideas for improvement never reject on their own. List
 them as judgement calls.
