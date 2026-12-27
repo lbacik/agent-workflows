@@ -62,8 +62,23 @@ Report `rejected` when at least one of these holds:
   spec asking for it;
 - existing behaviour changes in a way the spec does not ask for.
 
-Baseline smells, style preferences, harmless extras and ideas for
-improvement never reject on their own. List them as judgement calls.
+A wrong result, for a requirement or a defect, rejects only when a realistic
+use of this code can reach it. Say in the finding who passes that input or
+creates that state.
+
+- Always realistic: the values and boundaries the spec names, ordinary
+  values around them, and what the existing callers pass.
+- Not realistic, unless the spec names it: numbers of thousands of digits,
+  subclasses that override operators, or a caller that changes the global
+  settings of the interpreter or a library. A spec that says "any integer"
+  does not name them.
+- Input from outside (a user, a file, the network) may be hostile. It rejects
+  when it leads to a security hole, lost or corrupted data, or an outage, not
+  when absurd input is refused with an ordinary error.
+
+Findings that are true but not realistic, baseline smells, style preferences,
+harmless extras and ideas for improvement never reject on their own. List
+them as judgement calls.
 
 Otherwise report `approved`. An `approved` pull request may be merged with no
 further human look, so do not approve with a known problem from the list
@@ -85,8 +100,8 @@ Both results have the same shape, in under 800 words:
    such. A defect goes under `## Spec`. Write "No findings." for an empty
    axis.
 3. For each blocking finding: the file and line, what is wrong, the rule or
-   spec line it breaks (quoted) or the input that triggers it, and what an
-   acceptable fix looks like.
+   spec line it breaks (quoted) or the input that triggers it and who can
+   produce it, and what an acceptable fix looks like.
 4. The skill's one-line summary.
 
 Use `summary` for `approved` and `findings` for `rejected`.

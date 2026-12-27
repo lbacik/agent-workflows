@@ -158,7 +158,15 @@ definition alone, `implement` + `triage` and `implement` + `merge` with their
 Relay, and all three with no Relay and with both. Checked the same way on
 2026-12-27: `review` alone, `implement` + `review` with their Relay, and all
 four with no Relay and with `triage` → `implement` → `review`. These checks
-are static; no Relay to `review` has run against a live repository yet.
+are static.
+
+`implement` → `review` also ran live on 2026-12-27 with coding-agent v0.5.13
+(lbacik/agent-workflows#4): six relayed pull requests, and one opened without
+`implement` and labelled `agent:review`. One was approved and got auto-merge armed after its
+review; six were rejected and got `ready-for-human`. The repository had a slow
+required check, so auto-merge was never armed on a pull request that could
+already merge. The rule in `review-policy.md` that only realistic inputs
+reject was added after that run and has not run live yet.
 
 ## Relays
 
