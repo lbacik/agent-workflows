@@ -50,6 +50,8 @@ right, not whether the whole suite passes.
   diffs per path and the spec above into each prompt, and tell them to judge
   only the conflicted paths. Tell each one that it has 24 rounds, one round
   being one response with its tool calls, and must report by the twentieth.
+- **A reviewer that ends without a report:** review that axis yourself. Never
+  approve with an axis unreviewed.
 
 ## Deciding
 

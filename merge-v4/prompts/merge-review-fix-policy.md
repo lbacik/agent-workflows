@@ -62,6 +62,8 @@ and `HEAD`. Your decision is the gate: only an `approved` fix is pushed.
   diff, using `read_change` and file reads for context. Tell each one that it
   has 24 rounds, one round being one response with its tool calls, and must
   report by the twentieth.
+- **A reviewer that ends without a report:** review that axis yourself. Never
+  approve with an axis unreviewed.
 
 ## Deciding
 
