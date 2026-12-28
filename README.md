@@ -98,6 +98,7 @@ else; everything not listed is part of the definition.
 | `target.base-branch` | `main` | |
 | `target.profile` | absent | add `profile: project-profile.yml` when the deployment supplies its own Project Profile (coding-agent ADR 0030); otherwise the Validation Contract is the repository's `docs/agents/project-profile.yml`. `triage` and `review` need none |
 | `models.<pin>` | Muse Spark via LiteLLM (`http://litellm:4000`); `triage-advisor` and `review`: OpenAI `gpt-6.1-terra` | route, model, effort, key env, token budgets and prices. Pin ids (`implement`, `triage`, `triage-advisor`, `merge`, `review`) stay as they are |
+| `models.implement.max-rounds` | `24` | bounds the Standards and Spec Sub-agents of `code-review`; `implement-policy.md` states the same bound |
 | `models.triage-advisor.max-rounds` | `24` | the triage prompts state the same bound (24 rounds, report by the twentieth); change them together |
 | `models.review.max-rounds` | `24` | bounds the Standards and Spec Sub-agents; `review-policy.md` states the same bound |
 | `workflows.*.limits`, step `limits` | rex values | Attempt Ceiling and Step Allowances; every allowance must fit the Work Pool (ceiling minus the reserved `ai-handoff`) |
@@ -157,8 +158,9 @@ Workflow, `prepare-skill-bundle --mode install`, `verify-skill-bundle`): each
 definition alone, `implement` + `triage` and `implement` + `merge` with their
 Relay, and all three with no Relay and with both. Checked the same way on
 2026-12-27: `review` alone, `implement` + `review` with their Relay, and all
-four with no Relay and with `triage` → `implement` → `review`. These checks
-are static.
+four with no Relay and with `triage` → `implement` → `review`. Repeated on
+2026-12-28, after `implement` got its `max-rounds`, for `implement` alone and
+every composition above that includes it. These checks are static.
 
 `implement` → `review` also ran live on 2026-12-27 with coding-agent v0.5.13
 (lbacik/agent-workflows#4): six relayed pull requests, and one with a planted

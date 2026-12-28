@@ -56,6 +56,11 @@ models:
     context-threshold-tokens: 300000
     output-cap-tokens: 32000
     prices-usd-per-mtok: {input: 0.10, output: 0.20, cache-read: 0.002, cache-write: 0.10}
+    # Round bound for every Sub-agent (default 8, at most 32): the
+    # `code-review` reviewers read the whole change and the code around it.
+    # prompts/implement-policy.md states the same bound (24 rounds, report by
+    # the twentieth): keep them in step.
+    max-rounds: 24
 
 # Skill Bundle membership. `implement` invokes `tdd` and `code-review`, and
 # `tdd` requires `codebase-design` (see `requires` in skill-policy.json), so
