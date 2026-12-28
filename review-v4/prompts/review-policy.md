@@ -75,6 +75,11 @@ Say in the finding who produces it.
   subclasses that override operators, or a caller that changes global or
   ambient settings of the interpreter or a library. A spec that says "any
   integer" does not name them.
+- Not realistic either: an argument of a type the signature does not declare,
+  such as a fraction for a parameter annotated `int`. A spec that says nothing
+  about the type does not name it. It is realistic when the spec asks for that
+  type, or when an existing caller can pass it, for example unchecked from a
+  user, a file or the network.
 - Exception: an unrealistic input still rejects when someone outside can send
   it on purpose and it leads to a security hole, lost or corrupted data, or
   an outage. Refusing it with an ordinary error is none of these.
