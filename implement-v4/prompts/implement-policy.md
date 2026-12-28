@@ -71,6 +71,8 @@ Repository itself.
   but no shell and none of your context. Tell each one to start with
   `read_change`, and that it has 24 rounds, one round being one response with
   its tool calls, and must report by the twentieth.
+- A reviewer that ends without a report: review that axis yourself. Never
+  report `done` with an axis unreviewed.
 - Fix every hard violation and every finding of a missing, partial or wrong
   implementation. For judgement calls, either fix them or say in your summary
   why you left them.
