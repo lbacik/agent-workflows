@@ -62,12 +62,40 @@ Report `rejected` when at least one of these holds:
   spec asking for it;
 - existing behaviour changes in a way the spec does not ask for.
 
-Baseline smells, style preferences, harmless extras and ideas for
-improvement never reject on their own. List them as judgement calls.
+A finding that depends on a particular input or state, whether it breaks a
+requirement, existing behaviour or the code itself (a wrong result, a crash),
+rejects only when a realistic use of this code can reach that input or state.
+Say in the finding who produces it.
+
+- Realistic: the values and boundaries the spec names, ordinary values around
+  them, what the existing callers pass, and anything a user, a file or the
+  network can plausibly send, such as an empty text or a line break in a
+  name.
+- Not realistic, unless the spec names it: numbers of thousands of digits,
+  subclasses that override operators, or a caller that changes global or
+  ambient settings of the interpreter or a library. A spec that says "any
+  integer" does not name them.
+- Not realistic either: an argument of a type the signature does not declare,
+  such as a fraction for a parameter annotated `int`. A spec that says nothing
+  about the type does not name it. It is realistic when the spec asks for that
+  type, or when an existing caller can pass it, for example unchecked from a
+  user, a file or the network.
+- Exception: an unrealistic input still rejects when someone outside can send
+  it on purpose and it leads to a security hole, lost or corrupted data, or
+  an outage. Refusing it with an ordinary error is none of these.
+
+Missing tests reject only when a case the spec lists, or a whole kind of case it
+asks for, has no test. Words such as "every" or "all" do not ask for an
+exhaustive list of values: one more example of a kind that is already tested is
+a judgement call.
+
+Findings that are true but not realistic, baseline smells, style preferences,
+harmless extras and ideas for improvement never reject on their own. List
+them as judgement calls.
 
 Otherwise report `approved`. An `approved` pull request may be merged with no
-further human look, so do not approve with a known problem from the list
-above. If the change is empty, report `rejected` and say so.
+further human look, so do not approve with a known problem that rejects under
+these rules. If the change is empty, report `rejected` and say so.
 
 ## Reporting
 
@@ -85,8 +113,8 @@ Both results have the same shape, in under 800 words:
    such. A defect goes under `## Spec`. Write "No findings." for an empty
    axis.
 3. For each blocking finding: the file and line, what is wrong, the rule or
-   spec line it breaks (quoted) or the input that triggers it, and what an
-   acceptable fix looks like.
+   spec line it breaks (quoted), the input that triggers it and who produces
+   it, where it depends on one, and what an acceptable fix looks like.
 4. The skill's one-line summary.
 
 Use `summary` for `approved` and `findings` for `rejected`.
