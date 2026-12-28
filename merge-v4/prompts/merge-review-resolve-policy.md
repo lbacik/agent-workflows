@@ -48,7 +48,8 @@ right, not whether the whole suite passes.
 - **Sub-agents.** Spawn the Standards and Spec reviewers in parallel as the
   skill says. They have read-only file tools but no shell: paste the three
   diffs per path and the spec above into each prompt, and tell them to judge
-  only the conflicted paths.
+  only the conflicted paths. Tell each one that it has 24 rounds, one round
+  being one response with its tool calls, and must report by the twentieth.
 
 ## Deciding
 

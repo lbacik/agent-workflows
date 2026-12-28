@@ -59,7 +59,9 @@ and `HEAD`. Your decision is the gate: only an `approved` fix is pushed.
   pull request's change against its base), but no shell: paste the fix-only
   diff from `git diff HEAD` (and any untracked file's content) into each
   prompt, together with the spec above, and tell them to judge only that
-  diff, using `read_change` and file reads for context.
+  diff, using `read_change` and file reads for context. Tell each one that it
+  has 24 rounds, one round being one response with its tool calls, and must
+  report by the twentieth.
 
 ## Deciding
 

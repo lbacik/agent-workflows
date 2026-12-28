@@ -108,6 +108,12 @@ models:
     context-threshold-tokens: 300000
     output-cap-tokens: 32000
     prices-usd-per-mtok: {input: 0.10, output: 0.20, cache-read: 0.002, cache-write: 0.10}
+    # Round bound for every Sub-agent (default 8, at most 32): the
+    # `code-review` reviewers read the code around a fix or a resolution.
+    # prompts/merge-review-fix-policy.md and
+    # prompts/merge-review-resolve-policy.md state the same bound (24 rounds,
+    # report by the twentieth): keep them in step.
+    max-rounds: 24
 
 # Skill Bundle membership: the review steps name `code-review`; `fix` and
 # `resolve` use no skill. Pinned at the commit skill-policy.json was
