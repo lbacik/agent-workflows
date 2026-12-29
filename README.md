@@ -293,12 +293,13 @@ What to expect:
 - **Only the issue's title and body are supplied,** as they were when `review` claimed
   the pull request, each cut at 8,000 characters. Comments are not supplied: put a
   changed requirement into the issue's body.
-- **An unusual input rejects only for its consequence.** A realistic edge case
-  that ends in a silently wrong result, lost data, a security hole, or
-  something else than the spec states for that input rejects the pull request.
-  One that is refused with a clear error, that only looks different, or that
-  the spec leaves open is listed as a judgement call and does not hold the pull
-  request back. If such a case matters to you, state its result in the issue.
+- **A realistic edge case rejects only for its consequence,** such as a silently
+  wrong result, lost data, a crash, a regression, or another result than the spec
+  states for that input. One that is refused with a clear error because it does not
+  fit, that only looks different, or that the spec leaves open is listed as a
+  judgement call and does not hold the pull request back. "Deciding" in
+  [review-policy.md](review-v4/prompts/review-policy.md) has the full rules. If such
+  a case matters to you, state its result in the issue.
 - **There is no automatic rework with this Relay alone.** Blocking findings are
   published as a review and the pull request gets `ready-for-human`. To send
   them to an agent instead, add [`review` ⇄ `rework`](#review--rework). To
@@ -373,12 +374,13 @@ What to expect:
   [live run](#composing-a-deployment), with two rounds, three of four fixed pull
   requests were approved after one round. The fourth was still rejected after four
   rounds in two series, mostly for ever narrower edge cases, some of them caused
-  by the fix before. `review-policy.md` has since been changed to list such cases
-  as judgement calls. `8` is a starting value, to be lowered, with the `7`, if
-  statistics show that pull requests need fewer rounds.
-- **`review` is not told that it is in a later round.** It judges every head from
-  the code and the spec alone. `rework` → `review` carries no `note` on purpose: a
-  summary by the author of the fix could be trusted in place of the code.
+  by the fix before. `review-policy.md` has since been changed: such a case is a
+  judgement call unless its consequence is serious. `8` is a starting value, to be
+  lowered, with the `7`, if statistics show that pull requests need fewer rounds.
+- **`review` is not told that it is in a later round.** It judges every head
+  afresh, and earlier reviews are not supplied. `rework` → `review` carries no
+  `note` on purpose: a summary by the author of the fix could be trusted in place
+  of the code.
 - **A push by anyone else between two rounds stops the loop, silently.** The Relay
   was for another head, so the next Workflow does not claim the pull request and
   nothing is overwritten. The pull request keeps its Relay Label, gets no
