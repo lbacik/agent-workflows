@@ -12,11 +12,13 @@
 #
 # Two ways in:
 #   - Selection: a human applies `agent:review` to a same-repository,
-#     non-draft pull request, whoever wrote it.
+#     non-draft pull request, whoever wrote it. With the Relay to rework-v4
+#     (below), that label also lets `rework` push to its branch.
 #   - Relay: where the deployment composes this definition with
 #     implement-v4, a `completed` implement Attempt relays its delivery pull
 #     request here under `relay:review` (contract §22; "Relays" in
-#     ../README.md). A human-applied `relay:review` authorises nothing.
+#     ../README.md), and so does a `completed` rework (rework-v4). A
+#     human-applied `relay:review` authorises nothing.
 #
 # It only reviews: no step can write to the workspace or push. The review is
 # published as a COMMENT review (GitHub "approve" and "request changes" are
@@ -26,8 +28,8 @@
 #     Only a pull request written by the Agent Identity can be armed; any
 #     other one stays open for its author;
 #   - rejected: the Attempt ends `blocked` (ready-for-human). No other path
-#     ends `blocked`, so a later Relay to a fixing Workflow can hang on that
-#     outcome alone. Today a `pull-request` Workflow cannot send a Relay.
+#     ends `blocked`, so the Relay to rework-v4 (coding-agent v0.5.15 or
+#     newer) can hang on that outcome alone.
 #
 # The Workflow has no Validation Contract and needs no Project Profile
 # (coding-agent ADR 0037): tests and checks are CI's job.
@@ -85,7 +87,7 @@ workflows:
     input:
       type: pull-request
       label: agent:review                 # Selection Label (human-applied, checked)
-      relay-label: relay:review           # receives implement-v4's Relay; harmless without a sender
+      relay-label: relay:review           # receives implement-v4's and rework-v4's Relays; harmless without a sender
       exclude: [ready-for-human, wontfix]
       drafts: exclude                     # triage's draft pull requests never enter
     limits:                               # Attempt Ceiling (parameter)
