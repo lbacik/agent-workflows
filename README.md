@@ -172,8 +172,6 @@ with `implement` → `review` ⇄ `rework`, `review` + `rework` with their Relay
 `triage` → `implement` → `review` ⇄ `rework`, and with `triage` → `implement` →
 `merge` next to `review` ⇄ `rework`. Repeated that day, after `review` got the
 linked issue, for `review` alone and every composition above that includes it.
-Neither the loop nor a review against the linked issue has run live yet
-(lbacik/agent-workflows#8).
 
 Checked the same way on 2026-12-29 against coding-agent v0.5.15, with
 `review` → `merge`: `review` + `merge`, `implement` + `review` + `merge` with
@@ -190,6 +188,18 @@ refined. Four of them ended approved, among them the one with the planted
 defect, after its fix; one was still rejected in its last review. Not covered:
 arming auto-merge on a pull request that could already merge (a slow required
 check prevented that).
+
+`review` ⇄ `rework` ran live on 2026-12-29 with coding-agent v0.5.15 and
+`max-rounds: 2` (lbacik/agent-workflows#8): seven series on five pull requests,
+each started with `agent:review`. Three ended approved after one `rework`
+Attempt. Two, both on the same pull request, spent both rounds and ended
+`ready-for-human` after three reviews. One ended there after `rework` reported
+that the issue contradicts itself, and one was stopped by a human's push. A
+requirement of the linked issue that the pull request left out and did not
+mention was rejected and then added. Stopping both Workers between two rounds
+cost no extra round. Not covered: a push while `rework` is running, a pull
+request by another author, and an approval in the second round. `implement` was
+part of the deployment but opened none of these pull requests in this run.
 
 ## Relays
 
@@ -328,10 +338,24 @@ What to expect:
   `max-rounds: 2` it has at most two `rework` Attempts and three reviews; a pull
   request rejected for the third time gets `ready-for-human`. Removing that label
   and applying `agent:review` starts a new series with all its rounds.
+- **More rounds do not make every pull request pass.** In the live run three of
+  four fixed pull requests were approved after one round. The fourth was still
+  rejected after four rounds in two series: each review found another, narrower
+  edge case, some of them caused by the fix before it. When a series is spent,
+  read the last findings before you start another one.
+- **A push by anyone else between two rounds stops the loop, silently.** The
+  findings were for another head, so the next Workflow does not claim the pull
+  request and nothing is overwritten. The pull request keeps its Relay Label,
+  gets no `ready-for-human` and no comment; only the Worker's log says
+  `relay-replaced`. Apply `agent:review` to start a new series on the new head;
+  the old Relay Label need not be removed first.
 - **Worst-case cost.** `max-rounds` × (`rework` ceiling + `review` ceiling) +
   one more `review` ceiling. With the default limits that is
   2 × (7 + 8) + 8 = 38 USD and 2 × (60 + 45) + 45 = 255 minutes of Attempts,
-  on top of what `implement` spent. Each further round adds up to 15 USD.
+  on top of what `implement` spent. Each further round adds up to 15 USD. The live
+  run, on small pull requests with `gpt-6.1-terra` for `review` and
+  `muse-ember-1.1` for `rework`, stayed far below: a review cost 0.03 to 0.14 USD,
+  a `rework` Attempt at most 0.02 USD, and the most expensive series 0.40 USD.
 - **`agent:review` lets `rework` push to a pull request a human opened.** The
   label authorises the whole chain the deployment declares, and there is no
   extra condition on the Relay (lbacik/coding-agent#892). Whoever applies it to
