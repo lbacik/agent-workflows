@@ -104,7 +104,7 @@ else; everything not listed is part of the definition.
 | `models.merge.max-rounds` | `24` | bounds the Standards and Spec Sub-agents of both review steps; `merge-review-fix-policy.md` and `merge-review-resolve-policy.md` state the same bound |
 | `models.review.max-rounds` | `24` | bounds the Standards and Spec Sub-agents; `review-policy.md` states the same bound |
 | `models.rework.max-rounds` | `24` | bounds the Standards and Spec Sub-agents of `code-review`; `rework-policy.md` states the same bound |
-| `max-rounds` of the Relay `review` → `rework` | `2`, in the deployment only | how many times one human authorisation may send a pull request to `rework`; not the Sub-agent bound of the same name above. With the default ceilings a series costs at most 38 USD: see [below](#review--rework) |
+| `max-rounds` of the Relay `review` → `rework` | `2`, in the deployment only | how many times one human authorisation may send a pull request to `rework`; not the Sub-agent bound of the same name above. With the default ceilings a series costs at most 38 USD: see [below](#review--rework); [`review` → `merge`](#review--merge) can add 21 USD |
 | `workflows.*.limits`, step `limits` | rex values | Attempt Ceiling and Step Allowances; every allowance must fit the Work Pool (ceiling minus the reserved `ai-handoff`) |
 | `implement` and `review` step `auto-merge`, `with.method` | `merge` | match how the repository merges pull requests |
 | `merge` `ci.exclude` | absent | CI checks a Worker cannot run and the base branch does not require (e.g. a Docker image build) |
@@ -278,11 +278,12 @@ What to expect:
 - **`agent:review` on a pull request a human opened** also arms auto-merge
   when nothing blocks, if the Agent Identity is that human's account (shared
   identity). Under a dedicated agent account such a pull request is only
-  reviewed. To never arm it, delete `review`'s `auto-merge` step and route
+  reviewed, unless [`review` → `merge`](#review--merge) is enabled. To never arm it, delete `review`'s `auto-merge` step and route
   `publish-approved`'s `published` to `{end: completed}`.
 - **CI is not consulted.** A red pull request is reviewed too; auto-merge then
   waits for green, and a human applies `agent:merge` for `merge` to repair it.
-  To send it there without a human, add [`review` → `merge`](#review--merge).
+  What `merge` pushes is reviewed by its own review steps, not by `review`. To
+  send it there without a human, add [`review` → `merge`](#review--merge).
 
 ### `review` ⇄ `rework`
 
@@ -368,13 +369,15 @@ review --no blocking findings--> auto-merge armed --relay:merge--> CI green: Git
   +--blocking findings--> ready-for-human, or rework
 ```
 
-`merge` claims the pull request only while its CI is `red` or `none`. While CI is
-`pending` the pull request waits, and a green one is left to its auto-merge.
+`merge` claims the pull request under the same CI condition as with `implement` →
+`merge`: only while CI is `red` or `none`. In a repository with CI, `none` usually
+means that the pull request conflicts with its base, which `merge` resolves.
 
 **Do not enable it in a repository without CI.** There the CI state is always
 `none`, so `merge` would claim every pull request `review` relays and run the
-Validation Contract on it. With nothing to repair, it then ends
-`ready-for-human`, because no CI can confirm the result.
+Validation Contract on it. No CI can confirm the result: with nothing to repair
+the pull request ends `ready-for-human`, and after a push by `merge` it waits for
+a CI Resume that normally never comes.
 
 What to expect:
 
@@ -386,7 +389,8 @@ What to expect:
 - **`agent:review` lets `merge` push to a pull request a human opened,** as it
   does for `rework`. `review` also ends `completed` where it could not arm
   auto-merge, for example on another author's pull request. `merge` repairs such
-  a pull request too, but does not arm auto-merge, so a human merges it.
+  a pull request too, but does not arm auto-merge. Green, before or after the
+  repair, it waits for a human to merge it.
 - **Worst-case cost.** One `merge` Attempt and its two CI Resumes: with the
   default limits 3 × 7 = 21 USD and 3 × 60 = 180 minutes of Attempts, on top of
   what `review` and `rework` spent.
