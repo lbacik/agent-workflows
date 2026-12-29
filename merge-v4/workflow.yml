@@ -40,8 +40,8 @@
 # A Relay Label authorises only with the trusted Relay record in the newest
 # terminal comment; a human-applied `relay:merge` authorises nothing (a human
 # uses `agent:merge`). Declaring the Relay Label without a sender is valid
-# and harmless. This Workflow cannot send a Relay itself: only an `issue`
-# Workflow can. See "Relays" in ../README.md.
+# and harmless. This Workflow sends no Relay itself. See "Relays" in
+# ../README.md.
 #
 # What the Worker does, each only when needed:
 #   1. Red: the Validation Contract runs on the head. A failure goes to

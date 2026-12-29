@@ -12,6 +12,7 @@ its built-in templates.
 | [triage-v4](triage-v4/) | `triage` | issue labelled `agent:triage` | triage document on the issue and in a draft pull request; `triaged`, `needs-info` or `ready-for-human` | v0.5.5+ |
 | [merge-v4](merge-v4/) | `merge` | same-repository, non-draft pull request labelled `agent:merge` (or relayed under `relay:merge`) whose CI is `red` or `none` | the same pull request fixed and/or merged with its base, confirmed by CI through a CI Resume | v0.5.7+ |
 | [review-v4](review-v4/) (optional) | `review` | same-repository, non-draft pull request labelled `agent:review` (or relayed under `relay:review`) | a published code review; auto-merge armed when nothing blocks, `ready-for-human` when something does | v0.5.7+ |
+| [rework-v4](rework-v4/) (optional, for `review`) | `rework` | same-repository, non-draft pull request relayed under `relay:rework` with the findings of its review (or labelled `agent:rework`, which carries no findings and ends `ready-for-human`) | the same pull request with the findings fixed; `ready-for-human` when a finding is disputed or nothing was pushed | v0.5.15+ |
 
 `implement`, `triage` and `merge` were extracted on 2026-12-02 from the agent-forge instances
 `agent-coding-agent-rex` and `agent-simple-coding-agent-rex` (`merge` from the
@@ -25,14 +26,14 @@ to those repositories turned into a parameter or moved to the project notes.
   workflow.yml        the Workflow Configuration (one Workflow)
   skill-policy.json   reviewed policy for exactly this definition's bundle members
   prompts/            policy prompts, prefixed with the Workflow id
-  prompts/project-notes.md   stub; the deployment replaces it (implement, merge)
+  prompts/project-notes.md   stub; the deployment replaces it (implement, merge, rework)
   diagram.routes.md     Mermaid chart of every Route (see Diagrams)
   diagram.langgraph.md  Mermaid chart of the compiled LangGraph topology
 ```
 
 Prompt file names are distinct across definitions, except
-`prompts/project-notes.md`, which `implement`, `fix` and `resolve` share on
-purpose: one file per deployment describes the Target Repository.
+`prompts/project-notes.md`, which `implement`, `fix`, `resolve` and `rework`
+share on purpose: one file per deployment describes the Target Repository.
 
 ## Diagrams
 
@@ -69,7 +70,7 @@ stay readable in GitHub's dark mode. A plain regeneration drops those colours,
 so regenerate with the whole script:
 
 ```bash
-for id in implement triage merge review; do
+for id in implement triage merge review rework; do
   agent config graph --config $id-v4/workflow.yml --workflow $id \
       --source routes --markdown |
     sed -E 's/^(  style end_[a-z]+ fill:#[0-9a-f]{6},stroke:#[0-9a-f]{6})$/\1,color:#1f2328/' \
@@ -84,8 +85,8 @@ done
 ```
 
 Regenerate after any change to a `workflow.yml`'s steps or Routes. The
-diagrams were checked against coding-agent `8d39236` (0.5.14, not yet
-released): the commands above reproduce them byte for byte.
+diagrams were checked against coding-agent v0.5.15: the commands above
+reproduce them byte for byte.
 
 ## Parameters
 
@@ -97,11 +98,13 @@ else; everything not listed is part of the definition.
 | `target.repository` | `OWNER/REPO` | placeholder, must be replaced |
 | `target.base-branch` | `main` | |
 | `target.profile` | absent | add `profile: project-profile.yml` when the deployment supplies its own Project Profile (coding-agent ADR 0030); otherwise the Validation Contract is the repository's `docs/agents/project-profile.yml`. `triage` and `review` need none |
-| `models.<pin>` | Muse Spark via LiteLLM (`http://litellm:4000`); `triage-advisor` and `review`: OpenAI `gpt-6.1-terra` | route, model, effort, key env, token budgets and prices. Pin ids (`implement`, `triage`, `triage-advisor`, `merge`, `review`) stay as they are |
+| `models.<pin>` | Muse Spark via LiteLLM (`http://litellm:4000`); `triage-advisor` and `review`: OpenAI `gpt-6.1-terra` | route, model, effort, key env, token budgets and prices. Pin ids (`implement`, `triage`, `triage-advisor`, `merge`, `review`, `rework`) stay as they are |
 | `models.implement.max-rounds` | `24` | bounds the Standards and Spec Sub-agents of `code-review`; `implement-policy.md` states the same bound |
 | `models.triage-advisor.max-rounds` | `24` | the triage prompts state the same bound (24 rounds, report by the twentieth); change them together |
 | `models.merge.max-rounds` | `24` | bounds the Standards and Spec Sub-agents of both review steps; `merge-review-fix-policy.md` and `merge-review-resolve-policy.md` state the same bound |
 | `models.review.max-rounds` | `24` | bounds the Standards and Spec Sub-agents; `review-policy.md` states the same bound |
+| `models.rework.max-rounds` | `24` | bounds the Standards and Spec Sub-agents of `code-review`; `rework-policy.md` states the same bound |
+| `max-rounds` of the Relay `review` → `rework` | `2`, in the deployment only | how many times one human authorisation may send a pull request to `rework`; not the Sub-agent bound of the same name above. With the default ceilings a series costs at most 38 USD: see [below](#review--rework) |
 | `workflows.*.limits`, step `limits` | rex values | Attempt Ceiling and Step Allowances; every allowance must fit the Work Pool (ceiling minus the reserved `ai-handoff`) |
 | `implement` and `review` step `auto-merge`, `with.method` | `merge` | match how the repository merges pull requests |
 | `merge` `ci.exclude` | absent | CI checks a Worker cannot run and the base branch does not require (e.g. a Docker image build) |
@@ -110,13 +113,13 @@ else; everything not listed is part of the definition.
 Labels are part of the definitions: `ready-for-agent`, `relay:implement`,
 `round-finished` (implement); `agent:triage`, `triaged`, `needs-info`
 (triage); `agent:merge`, `relay:merge`, `ci-resume:merge` (merge);
-`agent:review`, `relay:review` (review); `ready-for-human` and `wontfix`
-everywhere.
+`agent:review`, `relay:review` (review); `agent:rework`, `relay:rework`
+(rework); `ready-for-human` and `wontfix` everywhere.
 
 ## Project notes
 
-`prompts/project-notes.md` follows the policy prompt of `implement`, `fix` and
-`resolve`. The policies are repository-agnostic and refer to it for:
+`prompts/project-notes.md` follows the policy prompt of `implement`, `fix`,
+`resolve` and `rework`. The policies are repository-agnostic and refer to it for:
 
 - the Validation Contract's commands (tests, linters, type checkers,
   validators) to run through `shell` before reporting, and how long the full
@@ -142,9 +145,9 @@ definitions:
 1. `version`, `target`, `worker`: identical in every definition; take one.
 2. `models`: union (the pin ids do not collide).
 3. `skills`: one entry, same `source` and `ref`, `include` lists united in the
-   order implement, triage, merge, review
+   order implement, triage, merge, review, rework
    (`[implement, tdd, code-review, codebase-design, triage, grilling, domain-modeling]`
-   for all four; `review` adds no member).
+   for all five; next to `implement`, `review` and `rework` add no member).
 4. `workflows`: union.
 5. `skill-policy.json`: the union of the `reviews` (identical where members
    repeat), in the `include` order.
@@ -162,6 +165,13 @@ Relay, and all three with no Relay and with both. Checked the same way on
 four with no Relay and with `triage` → `implement` → `review`. Repeated on
 2026-12-28, after `implement` and `merge` got their `max-rounds`, for each of
 the two alone and every composition above. These checks are static.
+
+Checked the same way on 2026-12-29 against coding-agent v0.5.15: `rework` alone,
+`implement` + `review` + `rework` with no Relay and with `implement` → `review` ⇄
+`rework`, `review` + `rework` with their Relays, and all five with no Relay, with
+`triage` → `implement` → `review` ⇄ `rework`, and with `triage` → `implement` →
+`merge` next to `review` ⇄ `rework`. The loop has not run live yet
+(lbacik/agent-workflows#8).
 
 `implement` → `review` also ran live on 2026-12-27 with coding-agent v0.5.13
 (lbacik/agent-workflows#4): six relayed pull requests, and one with a planted
@@ -186,17 +196,20 @@ must be declared in the same file, so a standalone definition cannot name one.
 | `triage` → `implement` | `workflows.triage.outcomes.completed: {labels: [triaged], relay: implement}` | `relay:implement` | v0.5.6+ | a maintainer moves a triaged issue on with `ready-for-agent` |
 | `implement` → `merge` | `workflows.implement.outcomes.completed: {labels: [], relay: merge}` | `relay:merge` | v0.5.7+ | a human applies `agent:merge` to a pull request that needs it |
 | `implement` → `review` | `workflows.implement.outcomes.completed: {labels: [], relay: review}`, and no `auto-merge` step: see [below](#implement--review) | `relay:review` | v0.5.7+ | a human applies `agent:review`; `implement` has already armed auto-merge, so GitHub may merge first |
+| `review` → `rework` | `workflows.review.outcomes.blocked: {labels: [ready-for-human], relay: {to: rework, max-rounds: 2, note: review.rejected.findings}}`, together with the next row: see [below](#review--rework) | `relay:rework` | v0.5.15+ | a rejected pull request gets `ready-for-human`; a human fixes the findings |
+| `rework` → `review` | `workflows.rework.outcomes.completed: {labels: [], relay: review}` | `relay:review` | v0.5.15+ | nobody reviews what `rework` pushed until a human applies `agent:review`, and auto-merge stays off |
 
 - A Relay is available only when the deployment includes both of its
   Workflows. An outcome has one Relay target, so `implement` relays to `merge`
-  or to `review`, never to both; otherwise they are independent.
-- The sender's `outcomes.completed` is the only change, except for
+  or to `review`, never to both. `review` → `rework` and `rework` → `review`
+  are enabled together; otherwise the Relays are independent.
+- The sender's outcome in the table is the only change, except for
   `implement` → `review`. The receiver already
   declares its Relay Label as `input.relay-label`, which is harmless without a
   sender.
 - **Each Relay removes a human checkpoint**, so enabling one is the operator's
   decision; whoever composes the deployment asks, and never enables one
-  silently. With `triage` → `implement` and either of the other two, one
+  silently. With `triage` → `implement` and either Relay from `implement`, one
   `agent:triage` label can lead to a merged pull request.
 - `implement` → `merge` hands over the delivery pull request, not the issue.
   `merge` claims it only while its CI is `red` or `none`; until then it waits
@@ -242,10 +255,10 @@ It needs more than the Relay itself. In the composed `workflow.yml`, never in
 
 What to expect:
 
-- **There is no automatic rework.** Blocking findings are published as a
-  review and the pull request gets `ready-for-human`. A `pull-request`
-  Workflow cannot send a Relay, so the findings do not go back to an agent.
-  To review again after a fix, remove `ready-for-human` and apply
+- **There is no automatic rework with this Relay alone.** Blocking findings are
+  published as a review and the pull request gets `ready-for-human`. To send
+  them to an agent instead, add [`review` ⇄ `rework`](#review--rework). To
+  review again after a human's fix, remove `ready-for-human` and apply
   `agent:review`.
 - **The review does not gate GitHub by itself.** It is a COMMENT review,
   neither an approval nor a change request. What holds the pull request back
@@ -259,34 +272,96 @@ What to expect:
   waits for green, and a human applies `agent:merge` for `merge` to repair it.
   What `merge` pushes is reviewed by its own review steps, not by `review`.
 
+### `review` ⇄ `rework`
+
+With these two Relays a rejected pull request goes to the `rework` pin with the
+review's findings, and what it pushes is reviewed again:
+
+```
+review --no blocking findings--> auto-merge armed
+  |  ^
+  |  +--relay:review-- rework --disputed, nothing pushed, out of budget--> ready-for-human
+  |                      ^
+  +--relay:rework--------+   (at most max-rounds times, then ready-for-human)
+```
+
+```yaml
+workflows:
+  review:
+    outcomes:
+      blocked:
+        labels: [ready-for-human]        # applied once the rounds are spent
+        relay: {to: rework, max-rounds: 2, note: review.rejected.findings}
+  rework:
+    outcomes:
+      completed: {labels: [], relay: review}
+```
+
+The other outcomes of both Workflows stay as they are. Enable the two together:
+without the second, a fix is pushed and nobody reviews it. `max-rounds` is
+required: `config validate` refuses the cycle without it. The loop works with or
+without `implement` → `review`; with it, follow the steps [above](#implement--review)
+as well.
+
+What to expect:
+
+- **Rounds.** A series starts when a human applies a Selection Label. With
+  `max-rounds: 2` it has at most two `rework` Attempts and three reviews; a pull
+  request rejected for the third time gets `ready-for-human`. Removing that label
+  and applying `agent:review` starts a new series with all its rounds.
+- **Worst-case cost.** `max-rounds` × (`rework` ceiling + `review` ceiling) +
+  one more `review` ceiling. With the default limits that is
+  2 × (7 + 8) + 8 = 38 USD and 2 × (60 + 45) + 45 = 255 minutes of Attempts,
+  on top of what `implement` spent. Each further round adds up to 15 USD.
+- **`agent:review` lets `rework` push to a pull request a human opened.** The
+  label authorises the whole chain the deployment declares, and there is no
+  extra condition on the Relay (lbacik/coding-agent#892). Whoever applies it to
+  someone's pull request also allows an agent to commit to that branch. Pull
+  requests from forks are never eligible.
+- **A disputed finding goes to a human.** `rework` checks every blocking finding
+  against the code before it changes anything. If one does not hold or needs a
+  decision, it fixes none, posts its reason and ends `ready-for-human`. It never
+  relays back to `review` without a push: that would repeat the same review.
+- **`agent:rework` is not the way in.** Only a Relay carries findings, and
+  `rework` cannot read reviews or comments from the pull request. Labelled by a
+  human, it says that there is nothing to fix and ends `ready-for-human`. Apply
+  `agent:review` instead.
+- **The findings are cut at 8,000 characters** in the Relay. `review-policy.md`
+  keeps them under 800 words, which fits.
+- **CI is not consulted here either.** `rework` pushes only what passed the
+  Validation Contract in the Worker. It does not repair a pull request that was
+  already red; that is `merge`'s job.
+
 ## Targets
 
 The definitions are written for GitHub as both the Issue Tracker and the Code
 Host, as `version: 4` with a flat `target`. coding-agent v0.5.12+ also runs
 `version: 5`, which splits `target` into `code-host` and `tracker`. It accepts
-two pairs only:
+three pairs only:
 
 | Code Host | Issue Tracker | coding-agent | Definitions |
 | --- | --- | --- | --- |
 | GitHub | GitHub | `version: 4`, or `version: 5` from v0.5.12 | all, with every Relay |
 | GitLab Self-Managed | Jira Cloud | `version: 5` from v0.5.12, a pilot (lbacik/coding-agent#835 is its open live acceptance) | none yet |
+| GitLab Self-Managed | GitLab Issues | `version: 5` from v0.5.15 (lbacik/coding-agent#884 is its open live acceptance) | none yet |
 
-GitHub with Jira, and GitLab with GitLab Issues, are refused by
-`config validate`.
+GitHub with Jira is refused by `config validate`.
 
-**`config validate` does not show that a definition fits a pair.** With a
-Jira and GitLab `target` all four definitions pass it, but they rely on
-features outside the pilot's scope (lbacik/coding-agent#827):
+**None of the definitions fits a GitLab pair.** They rely on features outside
+its scope (lbacik/coding-agent#827, lbacik/coding-agent#876). `config validate`
+refuses all five there from v0.5.15; older versions let the first four pass with a
+Jira and GitLab `target`:
 
-| Definition | Outside the Jira and GitLab scope |
+| Definition | Outside the scope of both GitLab pairs |
 | --- | --- |
 | `implement-v4` | auto-merge, Round Handoff, delivery of inherited work |
 | `triage-v4` | delivery in a draft pull request |
 | `merge-v4` | the whole Workflow: merge request input, CI Status, CI Resume |
 | `review-v4` | the whole Workflow: merge request input, `publish-review`, auto-merge |
+| `rework-v4` | the whole Workflow: merge request input |
 
-So do not retarget these definitions to Jira and GitLab, and do not enable a
-Relay there. That pair needs definitions of its own.
+So do not retarget these definitions to GitLab, and do not enable a Relay there.
+Those pairs need definitions of their own.
 
 On GitHub, `version: 4` stays the default. `version: 5` changes only the shape
 of `target`; the steps stay as they are:
@@ -303,7 +378,9 @@ refuses to start. Drain it first.
 
 `implement`, `triage` and `merge`, alone and composed with both Relays, were
 checked in this shape on 2026-12-25 with `config validate` from coding-agent
-v0.5.13; `review`, alone and composed with `implement`, on 2026-12-27.
+v0.5.13; `review`, alone and composed with `implement`, on 2026-12-27; `rework`,
+alone and composed with `implement` and `review` and with all four, with their
+Relays, on 2026-12-29 with v0.5.15.
 
 ## Validating
 
