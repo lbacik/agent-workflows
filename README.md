@@ -104,7 +104,7 @@ else; everything not listed is part of the definition.
 | `models.merge.max-rounds` | `24` | bounds the Standards and Spec Sub-agents of both review steps; `merge-review-fix-policy.md` and `merge-review-resolve-policy.md` state the same bound |
 | `models.review.max-rounds` | `24` | bounds the Standards and Spec Sub-agents; `review-policy.md` states the same bound |
 | `models.rework.max-rounds` | `24` | bounds the Standards and Spec Sub-agents of `code-review`; `rework-policy.md` states the same bound |
-| `max-rounds` of the Relay `review` → `rework` | `2`, in the deployment only | how many times one human authorisation may send a pull request to `rework`; not the Sub-agent bound of the same name above. With the default ceilings a series costs at most 38 USD: see [below](#review--rework); [`review` → `merge`](#review--merge) can add 21 USD |
+| `max-rounds` of the Relays `review` → `rework` and `rework` → `review` | `8` and `7`, in the deployment only | how many times one human authorisation may send a pull request to `rework`, and back to `review`; not the Sub-agent bound of the same name above. Keep the second one lower than the first by one. With the default ceilings a series costs at most 120 USD: see [below](#review--rework); [`review` → `merge`](#review--merge) can add 21 USD |
 | `workflows.*.limits`, step `limits` | rex values | Attempt Ceiling and Step Allowances; every allowance must fit the Work Pool (ceiling minus the reserved `ai-handoff`) |
 | `implement` and `review` step `auto-merge`, `with.method` | `merge` | match how the repository merges pull requests |
 | `merge` `ci.exclude` | absent | CI checks a Worker cannot run and the base branch does not require (e.g. a Docker image build) |
@@ -172,8 +172,6 @@ with `implement` → `review` ⇄ `rework`, `review` + `rework` with their Relay
 `triage` → `implement` → `review` ⇄ `rework`, and with `triage` → `implement` →
 `merge` next to `review` ⇄ `rework`. Repeated that day, after `review` got the
 linked issue, for `review` alone and every composition above that includes it.
-Neither the loop nor a review against the linked issue has run live yet
-(lbacik/agent-workflows#8).
 
 Checked the same way on 2026-12-29 against coding-agent v0.5.15, with
 `review` → `merge`: `review` + `merge`, `implement` + `review` + `merge` with
@@ -191,6 +189,29 @@ defect, after its fix; one was still rejected in its last review. Not covered:
 arming auto-merge on a pull request that could already merge (a slow required
 check prevented that).
 
+Checked the same way on 2026-12-29 against coding-agent v0.5.15, after both Relays
+of `review` ⇄ `rework` got a bound (`max-rounds: 8` and `7`): every composition
+above that has these Relays. A series that is always rejected, simulated with that
+version's finalisation and Claim code on three of these compositions, ended with
+`ready-for-human` after eight reviews and eight `rework` Attempts. These two
+bounds have not run live yet.
+
+`review` ⇄ `rework` ran live on 2026-12-29 with coding-agent v0.5.15 and
+`max-rounds: 2` on `review` → `rework` only (lbacik/agent-workflows#8): seven
+[series](#review--rework) on five pull requests, two of which had two each.
+Every series started with `agent:review`. Three ended approved after one
+`rework` Attempt. Two, both on the same pull request, spent both rounds and
+ended `ready-for-human` after three reviews. One ended there after `rework`
+reported that the issue contradicts itself. One was stopped by a human's push
+before `rework`; the next series on that pull request was approved. A
+requirement of the linked issue that the pull request left out and did not
+mention was rejected and then added. A `rework` Worker that was down when the
+review ended, and a `review` Worker stopped before the next review, cost no
+extra round. Not covered: a push while `rework` is running or between `rework`
+and the next review, a pull request by another author, and an approval in the
+second round. `implement` was part of the deployment but opened none of these
+pull requests in this run.
+
 ## Relays
 
 A Relay passes the work of one Workflow to the next without a human
@@ -203,8 +224,8 @@ must be declared in the same file, so a standalone definition cannot name one.
 | `triage` → `implement` | `workflows.triage.outcomes.completed: {labels: [triaged], relay: implement}` | `relay:implement` | v0.5.6+ | a maintainer moves a triaged issue on with `ready-for-agent` |
 | `implement` → `merge` | `workflows.implement.outcomes.completed: {labels: [], relay: merge}` | `relay:merge` | v0.5.7+ | a human applies `agent:merge` to a pull request that needs it |
 | `implement` → `review` | `workflows.implement.outcomes.completed: {labels: [], relay: review}`, and no `auto-merge` step: see [below](#implement--review) | `relay:review` | v0.5.15+ | a human applies `agent:review`; `implement` has already armed auto-merge, so GitHub may merge first |
-| `review` → `rework` | `workflows.review.outcomes.blocked: {labels: [ready-for-human], relay: {to: rework, max-rounds: 2, note: review.rejected.findings}}`, together with the next row, and no `auto-merge` step in `implement`: see [below](#review--rework) | `relay:rework` | v0.5.15+ | a rejected pull request gets `ready-for-human`; a human fixes the findings |
-| `rework` → `review` | `workflows.rework.outcomes.completed: {labels: [], relay: review}` | `relay:review` | v0.5.15+ | nobody reviews what `rework` pushed until a human applies `agent:review` |
+| `review` → `rework` | `workflows.review.outcomes.blocked: {labels: [ready-for-human], relay: {to: rework, max-rounds: 8, note: review.rejected.findings}}`, together with the next row, and no `auto-merge` step in `implement`: see [below](#review--rework) | `relay:rework` | v0.5.15+ | a rejected pull request gets `ready-for-human`; a human fixes the findings |
+| `rework` → `review` | `workflows.rework.outcomes.completed: {labels: [ready-for-human], relay: {to: review, max-rounds: 7}}` | `relay:review` | v0.5.15+ | nobody reviews what `rework` pushed until a human applies `agent:review` |
 | `review` → `merge` | `workflows.review.outcomes.completed: {labels: [], relay: merge}`; not in a repository without CI: see [below](#review--merge) | `relay:merge` | v0.5.15+ | an approved pull request that is red in CI waits with auto-merge armed until a human applies `agent:merge` |
 
 - A Relay is available only when the deployment includes both of its
@@ -295,7 +316,7 @@ review --no blocking findings--> auto-merge armed
   |  ^
   |  +--relay:review-- rework --disputed, nothing pushed, out of budget--> ready-for-human
   |                      ^
-  +--relay:rework--------+   (at most max-rounds times, then ready-for-human)
+  +--relay:rework--------+   (at most 8 times; the 8th fix ends ready-for-human)
 ```
 
 ```yaml
@@ -303,16 +324,20 @@ workflows:
   review:
     outcomes:
       blocked:
-        labels: [ready-for-human]        # applied once the rounds are spent
-        relay: {to: rework, max-rounds: 2, note: review.rejected.findings}
+        labels: [ready-for-human]        # a fallback, if no Relay can be made
+        relay: {to: rework, max-rounds: 8, note: review.rejected.findings}
   rework:
     outcomes:
-      completed: {labels: [], relay: review}
+      completed:
+        labels: [ready-for-human]        # applied after the last round's fix
+        relay: {to: review, max-rounds: 7}
 ```
 
 The other outcomes of both Workflows stay as they are. Enable the two together:
-without the second, a fix is pushed and nobody reviews it. `max-rounds` is
-required: `config validate` refuses the cycle without it.
+without the second, a fix is pushed and nobody reviews it. `config validate`
+refuses the cycle when neither has `max-rounds`, but it does not compare the two
+values. Keep the second one lower by one, so that a series ends with a fix and
+not with findings nobody works on.
 
 **Only `review` may arm auto-merge.** In a deployment that includes `implement`,
 always delete `implement`'s `auto-merge` step and end it at `open-pr`, as in steps
@@ -325,13 +350,34 @@ then each pull request `implement` opens waits until a human applies
 What to expect:
 
 - **Rounds.** A series starts when a human applies a Selection Label. With
-  `max-rounds: 2` it has at most two `rework` Attempts and three reviews; a pull
-  request rejected for the third time gets `ready-for-human`. Removing that label
-  and applying `agent:review` starts a new series with all its rounds.
-- **Worst-case cost.** `max-rounds` × (`rework` ceiling + `review` ceiling) +
-  one more `review` ceiling. With the default limits that is
-  2 × (7 + 8) + 8 = 38 USD and 2 × (60 + 45) + 45 = 255 minutes of Attempts,
-  on top of what `implement` spent. Each further round adds up to 15 USD.
+  `max-rounds: 8` and `7` it has at most eight reviews and eight `rework`
+  Attempts. While a Relay has rounds left, its Relay Label replaces
+  `ready-for-human`.
+- **The findings of every rejecting review reach `rework`, also the last ones.**
+  After the eighth fix there is no Relay back: the pull request gets
+  `ready-for-human`, and its terminal comment says `relay-exhausted`. **Nobody has
+  reviewed that last fix.** Read it, or remove `ready-for-human` and apply
+  `agent:review`: that starts a new series with all its rounds, on the fixed head.
+- **More rounds do not make every pull request pass.** In the
+  [live run](#composing-a-deployment), with two rounds, three of four fixed pull
+  requests were approved after one round. The fourth was still rejected after four
+  rounds in two series, mostly for ever narrower edge cases, some of them caused
+  by the fix before. `8` is a starting value, to be lowered, with the `7`, if
+  statistics show that pull requests need fewer rounds.
+- **A push by anyone else between two rounds stops the loop, silently.** The Relay
+  was for another head, so the next Workflow does not claim the pull request and
+  nothing is overwritten. The pull request keeps its Relay Label, gets no
+  `ready-for-human` and no comment; only the Worker's log says `relay-replaced`.
+  Apply `agent:review` to start a new series on the new head; the old Relay Label
+  need not be removed first.
+- **Worst-case cost.** `max-rounds` of `review` → `rework` × (`review` ceiling +
+  `rework` ceiling). With the default limits that is 8 × (8 + 7) = 120 USD and
+  8 × (45 + 60) = 840 minutes of Attempts, on top of what `implement` spent. Each
+  round adds up to 15 USD.
+- **Observed cost.** In the live run, on small pull requests, a review on
+  `gpt-6.1-terra` cost 0.03 to 0.14 USD, a `rework` Attempt on `muse-ember-1.1`
+  (not the default model) at most 0.02 USD, and the most expensive series 0.40
+  USD.
 - **`agent:review` lets `rework` push to a pull request a human opened.** The
   label authorises the whole chain the deployment declares, and there is no
   extra condition on the Relay (lbacik/coding-agent#892). Whoever applies it to
