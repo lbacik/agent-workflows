@@ -196,6 +196,15 @@ version's finalisation and Claim code on three of these compositions, ended with
 `ready-for-human` after eight reviews and eight `rework` Attempts. These two
 bounds have not run live yet.
 
+Checked the same way on 2026-12-29 against coding-agent v0.5.15, after
+`review-policy.md` got its rules on edge cases (lbacik/agent-workflows#16):
+`review` alone and every composition above that includes it. They ran live that
+day in one series on the pull request that had spent both rounds twice, still with
+`max-rounds: 2`: it was rejected once, for a name that ran into its amount so that
+the amount misled the reader, and approved after one `rework` Attempt. The kinds
+of findings that had kept it rejected did not reject it. Not covered live: the
+earlier real defects under these rules (they were only judged on paper).
+
 `review` ⇄ `rework` ran live on 2026-12-29 with coding-agent v0.5.15 and
 `max-rounds: 2` on `review` → `rework` only (lbacik/agent-workflows#8): seven
 [series](#review--rework) on five pull requests, two of which had two each.
@@ -304,6 +313,13 @@ What to expect:
   changed requirement into the issue's body. That includes the brief of
   `triage`, which `implement` follows: where the brief departs from the issue's
   body, `review` can reject what the brief asked for.
+- **A realistic edge case rejects only for its consequence,** such as a silently
+  wrong result, lost data, a crash, a regression, or another result than the spec
+  states for that input. One that is refused with a clear error because it does not
+  fit, that only looks different, or that the spec leaves open is listed as a
+  judgement call and does not hold the pull request back. "Deciding" in
+  [review-policy.md](review-v4/prompts/review-policy.md) has the full rules. If such
+  a case matters to you, state its result in the issue.
 - **There is no automatic rework with this Relay alone.** Blocking findings are
   published as a review and the pull request gets `ready-for-human`. To send
   them to an agent instead, add [`review` ⇄ `rework`](#review--rework). To
@@ -378,8 +394,14 @@ What to expect:
   [live run](#composing-a-deployment), with two rounds, three of four fixed pull
   requests were approved after one round. The fourth was still rejected after four
   rounds in two series, mostly for ever narrower edge cases, some of them caused
-  by the fix before. `8` is a starting value, to be lowered, with the `7`, if
-  statistics show that pull requests need fewer rounds.
+  by the fix before. `review-policy.md` has since been changed: such a case is a
+  judgement call unless its consequence is serious, and that pull request was
+  approved after one more round. `8` is a starting value, to be lowered, with the
+  `7`, if statistics show that pull requests need fewer rounds.
+- **`review` is not told that it is in a later round.** It judges every head
+  afresh, and earlier reviews are not supplied. `rework` → `review` carries no
+  `note` on purpose: a summary by the author of the fix could be trusted in place
+  of the code.
 - **A push by anyone else between two rounds stops the loop, silently.** The Relay
   was for another head, so the next Workflow does not claim the pull request and
   nothing is overwritten. The pull request keeps its Relay Label, gets no

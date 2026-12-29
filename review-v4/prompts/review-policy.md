@@ -107,14 +107,61 @@ Say in the finding who produces it.
   it on purpose and it leads to a security hole, lost or corrupted data, or
   an outage. Refusing it with an ordinary error is none of these.
 
+An edge case that can occur is not yet a reason to reject: weigh its
+consequence too, also when the finding is worded as a requirement that is
+implemented wrongly.
+
+- An edge case is a realistic input that needs an extreme value, an unusual
+  character, or several conditions at once. Values that together only just fit
+  a limit, or only just miss it, are an edge case even when each of them is
+  ordinary. So are invisible characters, control characters and unusual
+  whitespace.
+- Ordinary input is not an edge case. That includes the visible characters of
+  ordinary text in any language, such as accents, apostrophes and emoji, and a
+  boundary the spec names when everything else about the input is ordinary and
+  fits it with room to spare.
+
+An edge case rejects when one of these holds:
+
+- the result is wrong and nothing says so: a wrong amount; a quantity, label or
+  record that is lost, mixed up or cut where the spec does not ask for it;
+  output that breaks a rule the spec states for it, or that a program reading
+  it gets wrong; one record that becomes two; a display that can deceive its
+  reader about an amount or an identity;
+- it loses or corrupts data, opens a security hole, causes an outage, or
+  crashes in any other way than a clear refusal;
+- the spec names this input, or a group it plainly belongs to, together with
+  its result, and the code gives another one, a different error included. "A
+  booking after the closing date raises `TooLate`" covers one made years later;
+- it worked before this pull request, and the spec does not ask for the change.
+
+Otherwise it is a judgement call, in particular when:
+
+- the code refuses, with a clear error and no other effect, values that do not
+  fit a size or limit. A general rule about the output, such as "a table is N
+  columns wide" or "a long title is shortened", does not promise that every
+  combination of values has room, and does not name an input in the sense
+  above. That another layout would just fit them is an
+  idea for improvement;
+- only the appearance of displayed text differs: the kind or number of spaces,
+  an invisible character that is kept, dropped or shown as a space, alignment.
+  This holds also where a general rule about the output, read to the letter,
+  says otherwise. It does not hold for a size the spec states exactly, nor for
+  a value that is stored, compared or used as a key;
+- the spec leaves open what should happen.
+
+That a caller is plausible, that a fix would be easy, or that an earlier fix
+added the code is not a consequence. A requirement that is missing, or that
+fails for ordinary input, rejects however small it looks.
+
 Missing tests reject only when a case the spec lists, or a whole kind of case it
 asks for, has no test. Words such as "every" or "all" do not ask for an
 exhaustive list of values: one more example of a kind that is already tested is
 a judgement call.
 
-Findings that are true but not realistic, baseline smells, style preferences,
-harmless extras and ideas for improvement never reject on their own. List
-them as judgement calls.
+Findings that are true but not realistic, edge cases without such a
+consequence, baseline smells, style preferences, harmless extras and ideas for
+improvement never reject on their own. List them as judgement calls.
 
 Otherwise report `approved`. An `approved` pull request may be merged with no
 further human look, so do not approve with a known problem that rejects under
@@ -138,8 +185,8 @@ Both results have the same shape, in under 800 words:
    source you judged against, for example `Spec source: linked issue #N` or
    `Spec source: the pull request's title and body (no linked issue: <reason>)`.
 3. For each blocking finding: the file and line, what is wrong, the rule or
-   spec line it breaks (quoted), the input that triggers it and who produces
-   it, where it depends on one, and what an acceptable fix looks like.
+   spec line it breaks (quoted), what an acceptable fix looks like and, where
+   it depends on an input, that input, who produces it and its consequence.
 4. The skill's one-line summary.
 
 Use `summary` for `approved` and `findings` for `rejected`.
