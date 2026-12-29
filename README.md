@@ -11,7 +11,7 @@ its built-in templates.
 | [implement-v4](implement-v4/) | `implement` | issue labelled `ready-for-agent` (or relayed under `relay:implement`) | pull request with auto-merge armed | v0.5.6+ |
 | [triage-v4](triage-v4/) | `triage` | issue labelled `agent:triage` | triage document on the issue and in a draft pull request; `triaged`, `needs-info` or `ready-for-human` | v0.5.5+ |
 | [merge-v4](merge-v4/) | `merge` | same-repository, non-draft pull request labelled `agent:merge` (or relayed under `relay:merge`) whose CI is `red` or `none` | the same pull request fixed and/or merged with its base, confirmed by CI through a CI Resume | v0.5.7+ |
-| [review-v4](review-v4/) (optional) | `review` | same-repository, non-draft pull request labelled `agent:review` (or relayed under `relay:review`) | a published code review; auto-merge armed when nothing blocks, `ready-for-human` when something does | v0.5.7+ |
+| [review-v4](review-v4/) (optional) | `review` | same-repository, non-draft pull request labelled `agent:review` (or relayed under `relay:review`) | a published code review; auto-merge armed when nothing blocks, `ready-for-human` when something does | v0.5.15+ |
 | [rework-v4](rework-v4/) (optional, for `review`) | `rework` | same-repository, non-draft pull request relayed under `relay:rework` with the findings of its review (or labelled `agent:rework`, which carries no findings and ends `ready-for-human`) | the same pull request with the findings fixed; `ready-for-human` when a finding is disputed or nothing was pushed | v0.5.15+ |
 
 `implement`, `triage` and `merge` were extracted on 2026-12-02 from the agent-forge instances
@@ -170,7 +170,9 @@ Checked the same way on 2026-12-29 against coding-agent v0.5.15: `rework` alone,
 `implement` + `review` + `rework` with no Relay, with `review` ⇄ `rework` only and
 with `implement` → `review` ⇄ `rework`, `review` + `rework` with their Relays, and all five with no Relay, with
 `triage` → `implement` → `review` ⇄ `rework`, and with `triage` → `implement` →
-`merge` next to `review` ⇄ `rework`. The loop has not run live yet
+`merge` next to `review` ⇄ `rework`. Repeated that day, after `review` got the
+linked issue, for `review` alone and every composition above that includes it.
+Neither the loop nor a review against the linked issue has run live yet
 (lbacik/agent-workflows#8).
 
 `implement` → `review` also ran live on 2026-12-27 with coding-agent v0.5.13
@@ -195,7 +197,7 @@ must be declared in the same file, so a standalone definition cannot name one.
 | --- | --- | --- | --- | --- |
 | `triage` → `implement` | `workflows.triage.outcomes.completed: {labels: [triaged], relay: implement}` | `relay:implement` | v0.5.6+ | a maintainer moves a triaged issue on with `ready-for-agent` |
 | `implement` → `merge` | `workflows.implement.outcomes.completed: {labels: [], relay: merge}` | `relay:merge` | v0.5.7+ | a human applies `agent:merge` to a pull request that needs it |
-| `implement` → `review` | `workflows.implement.outcomes.completed: {labels: [], relay: review}`, and no `auto-merge` step: see [below](#implement--review) | `relay:review` | v0.5.7+ | a human applies `agent:review`; `implement` has already armed auto-merge, so GitHub may merge first |
+| `implement` → `review` | `workflows.implement.outcomes.completed: {labels: [], relay: review}`, and no `auto-merge` step: see [below](#implement--review) | `relay:review` | v0.5.15+ | a human applies `agent:review`; `implement` has already armed auto-merge, so GitHub may merge first |
 | `review` → `rework` | `workflows.review.outcomes.blocked: {labels: [ready-for-human], relay: {to: rework, max-rounds: 2, note: review.rejected.findings}}`, together with the next row, and no `auto-merge` step in `implement`: see [below](#review--rework) | `relay:rework` | v0.5.15+ | a rejected pull request gets `ready-for-human`; a human fixes the findings |
 | `rework` → `review` | `workflows.rework.outcomes.completed: {labels: [], relay: review}` | `relay:review` | v0.5.15+ | nobody reviews what `rework` pushed until a human applies `agent:review` |
 
@@ -229,7 +231,7 @@ implement --relay:review--> review --no blocking findings--> auto-merge armed
                               +--blocking findings--> ready-for-human
 ```
 
-It needs more than the Relay itself. In the composed `workflow.yml`, never in
+It needs two more changes. In the composed `workflow.yml`, never in
 `implement-v4`:
 
 1. Delete `implement`'s `auto-merge` step. Left in place, GitHub could merge
@@ -245,17 +247,20 @@ It needs more than the Relay itself. In the composed `workflow.yml`, never in
        # requirement-unmet and unavailable-revision stay as they are
    ```
 
-3. Recommended: have `implement` quote the issue in the pull request.
-   `review` sees the title and body of the pull request, never
-   the issue, so without this the Spec axis judges the change against its
-   author's own summary. Add to the deployment's `project-notes.md`:
-
-   > When you implement an issue, open your `summary` with a
-   > `## Requirements` section that quotes the issue's requirements and
-   > acceptance criteria word for word, before you describe the change.
-
 What to expect:
 
+- **The linked issue is the spec.** `review` gets the title and body of the
+  issue the pull request is for, and rejects a requirement the change omits,
+  also when the pull request does not mention it. coding-agent finds the issue
+  through the Relay, then through its own marker in a pull request it opened for
+  an issue Workflow of the same deployment, then through the pull request's
+  closing reference, when there is exactly one and it is in the same repository.
+  Without a linked issue, `review` falls back to requirements quoted in the pull
+  request, a spec file in the repository, or the pull request's own title and
+  body. The review names the source it used.
+- **Only the issue's title and body are supplied,** as they were when `review` claimed
+  the pull request, each cut at 8,000 characters. Comments are not supplied: put a
+  changed requirement into the issue's body.
 - **There is no automatic rework with this Relay alone.** Blocking findings are
   published as a review and the pull request gets `ready-for-human`. To send
   them to an agent instead, add [`review` ⇄ `rework`](#review--rework). To
@@ -362,8 +367,8 @@ GitHub with Jira is refused by `config validate`.
 
 **None of the definitions fits a GitLab pair.** They rely on features outside
 its scope (lbacik/coding-agent#827, lbacik/coding-agent#876). `config validate`
-refuses all five there from v0.5.15; older versions let the first four pass with a
-Jira and GitLab `target`:
+refuses all five there from v0.5.15; older versions let `implement`, `triage` and
+`merge` pass with a Jira and GitLab `target`:
 
 | Definition | Outside the scope of both GitLab pairs |
 | --- | --- |
@@ -391,9 +396,8 @@ refuses to start. Drain it first.
 
 `implement`, `triage` and `merge`, alone and composed with both Relays, were
 checked in this shape on 2026-12-25 with `config validate` from coding-agent
-v0.5.13; `review`, alone and composed with `implement`, on 2026-12-27; `rework`,
-alone and composed with `implement` and `review` and with all four, with their
-Relays, on 2026-12-29 with v0.5.15.
+v0.5.13; `review` and `rework`, each alone and in the compositions listed under
+[Composing a deployment](#composing-a-deployment), on 2026-12-29 with v0.5.15.
 
 ## Validating
 
