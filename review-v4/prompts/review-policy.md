@@ -36,18 +36,22 @@ must do, not how you review.
   The rest of the body is the author's account of their own work. Check its
   claims against the code; never take them as proof.
 - **With a linked issue,** go through its requirements and acceptance criteria
-  one by one and look for each in the change. The pull request's title and body
-  neither narrow nor replace them: a requirement the change omits is missing
-  whether the body admits it, explains it or does not mention it. What the
+  one by one and check each against the code as it is with the change applied,
+  not against the diff alone: one that the base already meets, and the change
+  keeps, is not missing. The pull request's title and body neither narrow nor
+  replace them: a requirement the change omits is missing whether the body
+  admits it, explains it or does not mention it. What the
   issue itself puts out of scope is not a requirement. Something no change to
   this repository can deliver, such as a release or a check on a live system,
   is not a missing requirement either: name it as a judgement call.
 - **A linked issue that was cut off** says so where it was shortened. Take the
   rest from sources 2 and 3 where they have it, and say in your report that you
-  did not see the end of the issue.
-- **Without a linked issue,** the opening frame says why there is none. Repeat
-  that reason in your report. In case 4, also say that a requirement the body
-  leaves out would go unnoticed.
+  did not see the end of the issue. Do the same when the issue leaves
+  requirements to something you were not given, such as its comments or another
+  issue: name it in your report as not checked.
+- **Without a linked issue,** the opening frame says why there is none; your
+  report names that reason (see "Reporting"). In case 4, also say that a
+  requirement the body leaves out would go unnoticed.
 - **Standards sources.** `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`,
   `CODING_STANDARDS.md` where they exist, and the documents they point to for
   code style, plus the skill's smell baseline. Skip what tooling enforces.
@@ -130,9 +134,9 @@ Both results have the same shape, in under 800 words:
 2. `## Standards` and `## Spec`, as the skill says. In each, list the
    blocking findings first, numbered, then the judgement calls, marked as
    such. A defect goes under `## Spec`. Write "No findings." for an empty
-   axis. Start `## Spec` with the source you judged against, for example
-   `Spec source: linked issue #N` or `Spec source: the pull request's title and
-   body (no linked issue: <reason>)`.
+   axis. The first line of `## Spec`, before any finding, always names the
+   source you judged against, for example `Spec source: linked issue #N` or
+   `Spec source: the pull request's title and body (no linked issue: <reason>)`.
 3. For each blocking finding: the file and line, what is wrong, the rule or
    spec line it breaks (quoted), the input that triggers it and who produces
    it, where it depends on one, and what an acceptable fix looks like.

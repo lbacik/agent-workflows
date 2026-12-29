@@ -252,11 +252,13 @@ What to expect:
 - **The linked issue is the spec.** `review` gets the title and body of the
   issue the pull request is for, and rejects a requirement the change omits,
   also when the pull request does not mention it. coding-agent finds the issue
-  through the Relay, then through its own marker in a pull request it opened,
-  then through the pull request's closing reference, when there is exactly one
-  and it is in the same repository. Without one, `review` falls back to the
-  pull request's own text. The review names the source it used.
-- **Only the issue's title and body count,** as they were when `review` claimed
+  through the Relay, then through its own marker in a pull request it opened for
+  an issue Workflow of the same deployment, then through the pull request's
+  closing reference, when there is exactly one and it is in the same repository.
+  Without a linked issue, `review` falls back to requirements quoted in the pull
+  request, a spec file in the repository, or the pull request's own title and
+  body. The review names the source it used.
+- **Only the issue's title and body are supplied,** as they were when `review` claimed
   the pull request, each cut at 8,000 characters. Comments are not supplied: put a
   changed requirement into the issue's body.
 - **There is no automatic rework with this Relay alone.** Blocking findings are
