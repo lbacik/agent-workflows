@@ -159,9 +159,8 @@ workflows:
         routes:
           done: validate
           blocked: explain-blocked
-          # A refused 4th entry (validation failed three times) has no
-          # conversation to inherit; `ai-handoff` then ends `error` before
-          # any model request -> unfinished, without a note.
+          # A refused 4th entry (validation failed three times) hands on the
+          # conversation of the 3rd; `validate.facts` tells `ai-handoff` why.
           soft-context-threshold:
             step: ai-handoff
             inherit-conversation: true
@@ -180,8 +179,9 @@ workflows:
           failed: rework                    # a 4th entry into `rework` is refused -> ai-handoff
 
       # An ordinary commit on the pull request's head, pushed as a
-      # compare-and-swap. `no-changes` never ends `completed`: the next
-      # review would judge the same head again.
+      # compare-and-swap. The policy asks for `blocked` when nothing changed;
+      # should `rework` report `done` anyway, `no-changes` still never ends
+      # `completed`: the next review would judge the same head again.
       push:
         operation: commit-and-push
         with:
@@ -229,6 +229,7 @@ workflows:
           tools: [workspace-read]
           inputs:
             - rework.facts
+            - optional: validate.facts      # the last failed validation, if that is why the step stopped
           results:
             handoff:
               note: document

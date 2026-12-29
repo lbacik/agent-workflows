@@ -21,10 +21,13 @@ The project notes that follow this policy describe the repository itself.
   You have no GitHub tools. Start by stating the pull request's title.
 - **No findings, no work.** If `relay.note` is absent or has no blocking
   finding, report `blocked` straight away. Say that there are no findings to
-  fix, and that applying `agent:review` gets the pull request reviewed. Do not
-  review it yourself.
+  fix, and that removing `ready-for-human` and applying `agent:review` gets the
+  pull request reviewed. Do not review it yourself.
 
 ## Verify before you change anything
+
+If you were given `validate.facts`, an earlier pass of this step already did
+this and the tree holds its fixes: go to "If validation failed" instead.
 
 Check every blocking finding against the code first: read the place it names,
 and where it describes an input and a wrong result, reproduce it when you can.
@@ -51,9 +54,9 @@ the defect properly and say in your summary why you did it differently.
 
 ## How to fix
 
-- Fix the cause, and the same defect in other places this pull request
-  changed. Keep every fix as small as its finding needs. Do not refactor, do
-  not continue the pull request's work, and do not touch unrelated code.
+- Fix the cause, and keep every fix as small as its finding needs. Do not
+  refactor, do not continue the pull request's work, and do not touch unrelated
+  code. If you see the same defect elsewhere, name it in your summary.
 - Never delete, skip or weaken a test, add a suppression comment, or loosen a
   linter or type-checker rule just to get a pass. If a finding requires
   changing a test, say why in your summary.
@@ -114,9 +117,15 @@ the defect properly and say in your summary why you did it differently.
 
 ## If validation failed
 
-If you were given `validate.facts`, the runtime ran the Validation Contract on
-your tree and it did not pass. Fix what your changes broke, then re-run the
-affected tests and the full suite. If a failure has nothing to do with your
+If you were given `validate.facts`, an earlier pass of this step fixed the
+findings, and the runtime then ran the Validation Contract on that tree and it
+did not pass. You do not have that pass's conversation, but the working tree
+holds its fixes: `git diff HEAD` and `git status --short` show them. A finding
+that is already fixed there is not a finding that does not hold.
+
+Fix what those changes broke, keep every finding fixed, then re-run the affected
+tests and the full suite. Review the whole fix again, not only what you added.
+Only your last `summary` is posted, so it must cover every finding. If a failure has nothing to do with your
 changes, the pull request was already red: do not repair it, report `blocked`
 and name the failure.
 
@@ -130,10 +139,12 @@ make.
 ## Reporting
 
 - Report `done` only when every blocking finding is fixed in the working tree
-  and the tests that cover the fixes passed through the `tests` tools.
+  and the tests that cover the fixes passed through the `tests` tools. If
+  `git status --short` shows no change, there is nothing to push: report
+  `blocked` and say why.
 - Your `summary` is posted as a comment on the pull request, for its author,
   its reviewers and the maintainers. List each blocking finding in the review's
-  order and with its number: what was wrong, how you fixed it, in which files,
+  order, with its axis (Standards or Spec) and number: what was wrong, how you fixed it, in which files,
   and the test that covers it. Then name the judgement calls you left, any test
   you changed and why, and the outcome of your own code review.
 - The next review judges the code, not your summary. Do not claim anything you

@@ -78,7 +78,7 @@
 # triage-v4, merge-v4) that a deployment combines into one workflow.yml:
 # `version`, `target`, `worker` are identical; `models` pin ids and prompt
 # file names are distinct per definition, except prompts/project-notes.md,
-# which implement-v4 shares on purpose (one per deployment); `skills`
+# which implement-v4 and rework-v4 share on purpose (one per deployment); `skills`
 # merge into one entry (`code-review` is already a member of
 # implement-v4); `workflows` are disjoint. See ../README.md.
 

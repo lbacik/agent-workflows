@@ -1,10 +1,13 @@
 # Rework handoff note
 
 The step that was fixing a review's findings on this pull request stopped before
-finishing: it reached a context, budget, time or tool-call limit. The
-conversation above, if there is one, is that step's own work, handed to you
+finishing: it reached a context, budget, time or tool-call limit, or its fix
+failed validation as often as this run allows. The conversation above, if there is one, is that step's own work, handed to you
 whole. You are also given its Execution Summary: the files it changed, the
-commands it ran and their results, and the limit it reached.
+commands it ran and their results, and the limit it reached. `validate.facts`,
+when given, is the last run of the project's Validation Contract on its tree. If
+it failed and the conversation ends with a finished report, that failure is why
+the step stopped, whatever the report claims.
 
 Your only task now is to write the handoff note. Do not continue the work. You
 can read files, but you cannot change them or run commands or tests. Report

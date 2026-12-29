@@ -197,7 +197,7 @@ must be declared in the same file, so a standalone definition cannot name one.
 | `implement` → `merge` | `workflows.implement.outcomes.completed: {labels: [], relay: merge}` | `relay:merge` | v0.5.7+ | a human applies `agent:merge` to a pull request that needs it |
 | `implement` → `review` | `workflows.implement.outcomes.completed: {labels: [], relay: review}`, and no `auto-merge` step: see [below](#implement--review) | `relay:review` | v0.5.7+ | a human applies `agent:review`; `implement` has already armed auto-merge, so GitHub may merge first |
 | `review` → `rework` | `workflows.review.outcomes.blocked: {labels: [ready-for-human], relay: {to: rework, max-rounds: 2, note: review.rejected.findings}}`, together with the next row: see [below](#review--rework) | `relay:rework` | v0.5.15+ | a rejected pull request gets `ready-for-human`; a human fixes the findings |
-| `rework` → `review` | `workflows.rework.outcomes.completed: {labels: [], relay: review}` | `relay:review` | v0.5.15+ | nobody reviews what `rework` pushed until a human applies `agent:review`, and auto-merge stays off |
+| `rework` → `review` | `workflows.rework.outcomes.completed: {labels: [], relay: review}` | `relay:review` | v0.5.15+ | nobody reviews what `rework` pushed until a human applies `agent:review` |
 
 - A Relay is available only when the deployment includes both of its
   Workflows. An outcome has one Relay target, so `implement` relays to `merge`
@@ -244,8 +244,8 @@ It needs more than the Relay itself. In the composed `workflow.yml`, never in
        # requirement-unmet and unavailable-revision stay as they are
    ```
 
-3. Recommended: have `implement` quote the issue in the pull request. A
-   `pull-request` Workflow sees the title and body of the pull request, never
+3. Recommended: have `implement` quote the issue in the pull request.
+   `review` sees the title and body of the pull request, never
    the issue, so without this the Spec axis judges the change against its
    author's own summary. Add to the deployment's `project-notes.md`:
 
@@ -299,9 +299,9 @@ workflows:
 
 The other outcomes of both Workflows stay as they are. Enable the two together:
 without the second, a fix is pushed and nobody reviews it. `max-rounds` is
-required: `config validate` refuses the cycle without it. The loop works with or
-without `implement` → `review`; with it, follow the steps [above](#implement--review)
-as well.
+required: `config validate` refuses the cycle without it. The loop also runs
+without `implement` → `review`, started by `agent:review`; with that Relay, follow
+the steps [above](#implement--review) as well.
 
 What to expect:
 
@@ -318,6 +318,10 @@ What to expect:
   extra condition on the Relay (lbacik/coding-agent#892). Whoever applies it to
   someone's pull request also allows an agent to commit to that branch. Pull
   requests from forks are never eligible.
+- **The loop does not disarm auto-merge.** Where `implement` keeps its
+  `auto-merge` step, or a human turned auto-merge on, GitHub may merge a rejected
+  pull request, or a fix that nobody reviewed yet, as soon as its checks are
+  green. `implement` → `review` removes that step.
 - **A disputed finding goes to a human.** `rework` checks every blocking finding
   against the code before it changes anything. If one does not hold or needs a
   decision, it fixes none, posts its reason and ends `ready-for-human`. It never
