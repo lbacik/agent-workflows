@@ -221,6 +221,12 @@ and the next review, a pull request by another author, and an approval in the
 second round. `implement` was part of the deployment but opened none of these
 pull requests in this run.
 
+Checked the same way on 2026-12-29, after `implement` got `input.comments`: with
+coding-agent v0.5.6 and v0.5.15 `implement` alone, `triage` alone and
+`implement` + `triage` with their Relay, and every other composition above that
+includes one of them with the lowest version it needs. That `implement` follows
+a brief has not been checked live yet.
+
 ## Relays
 
 A Relay passes the work of one Workflow to the next without a human
@@ -250,6 +256,14 @@ must be declared in the same file, so a standalone definition cannot name one.
   decision; whoever composes the deployment asks, and never enables one
   silently. With `triage` → `implement` and either Relay from `implement`, one
   `agent:triage` label can lead to a merged pull request.
+- **`triage` → `implement` passes on the issue, not the brief.** The brief is a
+  comment on the issue, and `implement` reads it through `input.comments`: the
+  newest agent brief is its spec, before the title and body. This also holds
+  without the Relay, when a maintainer applies `ready-for-agent`. Only Trusted
+  Comments reach it: by the issue's author, the repository owner or the Agent
+  Identity. coding-agent cuts each one at 8,000 characters, so
+  `triage-policy.md` keeps its documents under 7,500. If the comments cannot be
+  read, the Claim is released.
 - `implement` → `merge` hands over the delivery pull request, not the issue.
   `merge` claims it only while its CI is `red` or `none`; until then it waits
   untouched, and a green one is left to the auto-merge `implement` armed.
@@ -296,7 +310,9 @@ What to expect:
   body. The review names the source it used.
 - **Only the issue's title and body are supplied,** as they were when `review` claimed
   the pull request, each cut at 8,000 characters. Comments are not supplied: put a
-  changed requirement into the issue's body.
+  changed requirement into the issue's body. That includes the brief of
+  `triage`, which `implement` follows: where the brief departs from the issue's
+  body, `review` can reject what the brief asked for.
 - **A realistic edge case rejects only for its consequence,** such as a silently
   wrong result, lost data, a crash, a regression, or another result than the spec
   states for that input. One that is refused with a clear error because it does not

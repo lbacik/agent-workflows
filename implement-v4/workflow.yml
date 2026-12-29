@@ -156,6 +156,7 @@ workflows:
             - prompt: prompts/project-notes.md
           tools: [workspace-read, workspace-write, shell, tests, subagents]
           inputs:
+            - input.comments                # Trusted Comments pinned at Claim, oldest first: the triage brief
             - optional: round-handoff.note  # the previous round's note (Continuation only)
             - optional: validate.facts      # why the last runtime validation failed
           results:
