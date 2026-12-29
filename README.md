@@ -167,8 +167,8 @@ four with no Relay and with `triage` → `implement` → `review`. Repeated on
 the two alone and every composition above. These checks are static.
 
 Checked the same way on 2026-12-29 against coding-agent v0.5.15: `rework` alone,
-`implement` + `review` + `rework` with no Relay and with `implement` → `review` ⇄
-`rework`, `review` + `rework` with their Relays, and all five with no Relay, with
+`implement` + `review` + `rework` with no Relay, with `review` ⇄ `rework` only and
+with `implement` → `review` ⇄ `rework`, `review` + `rework` with their Relays, and all five with no Relay, with
 `triage` → `implement` → `review` ⇄ `rework`, and with `triage` → `implement` →
 `merge` next to `review` ⇄ `rework`. The loop has not run live yet
 (lbacik/agent-workflows#8).
@@ -196,7 +196,7 @@ must be declared in the same file, so a standalone definition cannot name one.
 | `triage` → `implement` | `workflows.triage.outcomes.completed: {labels: [triaged], relay: implement}` | `relay:implement` | v0.5.6+ | a maintainer moves a triaged issue on with `ready-for-agent` |
 | `implement` → `merge` | `workflows.implement.outcomes.completed: {labels: [], relay: merge}` | `relay:merge` | v0.5.7+ | a human applies `agent:merge` to a pull request that needs it |
 | `implement` → `review` | `workflows.implement.outcomes.completed: {labels: [], relay: review}`, and no `auto-merge` step: see [below](#implement--review) | `relay:review` | v0.5.7+ | a human applies `agent:review`; `implement` has already armed auto-merge, so GitHub may merge first |
-| `review` → `rework` | `workflows.review.outcomes.blocked: {labels: [ready-for-human], relay: {to: rework, max-rounds: 2, note: review.rejected.findings}}`, together with the next row: see [below](#review--rework) | `relay:rework` | v0.5.15+ | a rejected pull request gets `ready-for-human`; a human fixes the findings |
+| `review` → `rework` | `workflows.review.outcomes.blocked: {labels: [ready-for-human], relay: {to: rework, max-rounds: 2, note: review.rejected.findings}}`, together with the next row, and no `auto-merge` step in `implement`: see [below](#review--rework) | `relay:rework` | v0.5.15+ | a rejected pull request gets `ready-for-human`; a human fixes the findings |
 | `rework` → `review` | `workflows.rework.outcomes.completed: {labels: [], relay: review}` | `relay:review` | v0.5.15+ | nobody reviews what `rework` pushed until a human applies `agent:review` |
 
 - A Relay is available only when the deployment includes both of its
@@ -204,7 +204,8 @@ must be declared in the same file, so a standalone definition cannot name one.
   or to `review`, never to both. `review` → `rework` and `rework` → `review`
   are enabled together; otherwise the Relays are independent.
 - The sender's outcome in the table is the only change, except for
-  `implement` → `review`. The receiver already
+  `implement` → `review` and `review` ⇄ `rework`, which also remove
+  `implement`'s `auto-merge` step. The receiver already
   declares its Relay Label as `input.relay-label`, which is harmless without a
   sender.
 - **Each Relay removes a human checkpoint**, so enabling one is the operator's
@@ -299,9 +300,15 @@ workflows:
 
 The other outcomes of both Workflows stay as they are. Enable the two together:
 without the second, a fix is pushed and nobody reviews it. `max-rounds` is
-required: `config validate` refuses the cycle without it. The loop also runs
-without `implement` → `review`, started by `agent:review`; with that Relay, follow
-the steps [above](#implement--review) as well.
+required: `config validate` refuses the cycle without it.
+
+**Only `review` may arm auto-merge.** In a deployment that includes `implement`,
+always delete `implement`'s `auto-merge` step and end it at `open-pr`, as in steps
+1 and 2 [above](#implement--review), also without the Relay `implement` →
+`review`. Left in place, GitHub could merge a pull request that `review` rejected,
+and `config validate` does not notice. The loop runs without that Relay too, but
+then each pull request `implement` opens waits until a human applies
+`agent:review` or merges it.
 
 What to expect:
 
@@ -318,10 +325,12 @@ What to expect:
   extra condition on the Relay (lbacik/coding-agent#892). Whoever applies it to
   someone's pull request also allows an agent to commit to that branch. Pull
   requests from forks are never eligible.
-- **The loop does not disarm auto-merge.** Where `implement` keeps its
-  `auto-merge` step, or a human turned auto-merge on, GitHub may merge a rejected
-  pull request, or a fix that nobody reviewed yet, as soon as its checks are
-  green. `implement` → `review` removes that step.
+- **The loop does not disarm auto-merge.** coding-agent has no operation for it.
+  Where a human or an earlier approving review armed it, GitHub may merge a
+  rejected pull request, or a fix that nobody reviewed yet, as soon as its checks
+  are green. Turn auto-merge off before applying `agent:review` to such a pull
+  request. `review` does not override a human who did, so expect to merge it
+  yourself.
 - **A disputed finding goes to a human.** `rework` checks every blocking finding
   against the code before it changes anything. If one does not hold or needs a
   decision, it fixes none, posts its reason and ends `ready-for-human`. It never
