@@ -104,7 +104,7 @@ else; everything not listed is part of the definition.
 | `models.merge.max-rounds` | `24` | bounds the Standards and Spec Sub-agents of both review steps; `merge-review-fix-policy.md` and `merge-review-resolve-policy.md` state the same bound |
 | `models.review.max-rounds` | `24` | bounds the Standards and Spec Sub-agents; `review-policy.md` states the same bound |
 | `models.rework.max-rounds` | `24` | bounds the Standards and Spec Sub-agents of `code-review`; `rework-policy.md` states the same bound |
-| `max-rounds` of the Relay `review` → `rework` | `2`, in the deployment only | how many times one human authorisation may send a pull request to `rework`; not the Sub-agent bound of the same name above. With the default ceilings a series costs at most 38 USD: see [below](#review--rework) |
+| `max-rounds` of the Relay `review` → `rework` | `2`, in the deployment only | how many times one human authorisation may send a pull request to `rework`; not the Sub-agent bound of the same name above. With the default ceilings a series costs at most 38 USD: see [below](#review--rework); [`review` → `merge`](#review--merge) can add 21 USD |
 | `workflows.*.limits`, step `limits` | rex values | Attempt Ceiling and Step Allowances; every allowance must fit the Work Pool (ceiling minus the reserved `ai-handoff`) |
 | `implement` and `review` step `auto-merge`, `with.method` | `merge` | match how the repository merges pull requests |
 | `merge` `ci.exclude` | absent | CI checks a Worker cannot run and the base branch does not require (e.g. a Docker image build) |
@@ -175,6 +175,11 @@ linked issue, for `review` alone and every composition above that includes it.
 Neither the loop nor a review against the linked issue has run live yet
 (lbacik/agent-workflows#8).
 
+Checked the same way on 2026-12-29 against coding-agent v0.5.15, with
+`review` → `merge`: `review` + `merge`, `implement` + `review` + `merge` with
+`implement` → `review` → `merge`, and all five with `triage` → `implement` →
+`review` ⇄ `rework` and `review` → `merge`. This Relay has not run live yet.
+
 `implement` → `review` also ran live on 2026-12-27 with coding-agent v0.5.13
 (lbacik/agent-workflows#4): six relayed pull requests, and one with a planted
 defect, opened without `implement` and labelled `agent:review`. One was
@@ -200,6 +205,7 @@ must be declared in the same file, so a standalone definition cannot name one.
 | `implement` → `review` | `workflows.implement.outcomes.completed: {labels: [], relay: review}`, and no `auto-merge` step: see [below](#implement--review) | `relay:review` | v0.5.15+ | a human applies `agent:review`; `implement` has already armed auto-merge, so GitHub may merge first |
 | `review` → `rework` | `workflows.review.outcomes.blocked: {labels: [ready-for-human], relay: {to: rework, max-rounds: 2, note: review.rejected.findings}}`, together with the next row, and no `auto-merge` step in `implement`: see [below](#review--rework) | `relay:rework` | v0.5.15+ | a rejected pull request gets `ready-for-human`; a human fixes the findings |
 | `rework` → `review` | `workflows.rework.outcomes.completed: {labels: [], relay: review}` | `relay:review` | v0.5.15+ | nobody reviews what `rework` pushed until a human applies `agent:review` |
+| `review` → `merge` | `workflows.review.outcomes.completed: {labels: [], relay: merge}`; not in a repository without CI: see [below](#review--merge) | `relay:merge` | v0.5.15+ | an approved pull request that is red in CI waits with auto-merge armed until a human applies `agent:merge` |
 
 - A Relay is available only when the deployment includes both of its
   Workflows. An outcome has one Relay target, so `implement` relays to `merge`
@@ -272,11 +278,12 @@ What to expect:
 - **`agent:review` on a pull request a human opened** also arms auto-merge
   when nothing blocks, if the Agent Identity is that human's account (shared
   identity). Under a dedicated agent account such a pull request is only
-  reviewed. To never arm it, delete `review`'s `auto-merge` step and route
+  reviewed, unless [`review` → `merge`](#review--merge) is enabled. To never arm it, delete `review`'s `auto-merge` step and route
   `publish-approved`'s `published` to `{end: completed}`.
 - **CI is not consulted.** A red pull request is reviewed too; auto-merge then
   waits for green, and a human applies `agent:merge` for `merge` to repair it.
-  What `merge` pushes is reviewed by its own review steps, not by `review`.
+  What `merge` pushes is reviewed by its own review steps, not by `review`. To
+  send it there without a human, add [`review` → `merge`](#review--merge).
 
 ### `review` ⇄ `rework`
 
@@ -348,7 +355,48 @@ What to expect:
   keeps them under 800 words, which fits.
 - **CI is not consulted here either.** `rework` pushes only what passed the
   Validation Contract in the Worker. It does not repair a pull request that was
-  already red; that is `merge`'s job.
+  already red; that is `merge`'s job, and [`review` → `merge`](#review--merge)
+  sends it there once `review` approves.
+
+### `review` → `merge`
+
+With this Relay an approved pull request that is red in CI goes to `merge`
+without a human:
+
+```
+review --no blocking findings--> auto-merge armed --relay:merge--> CI green: GitHub merges it
+  |                                                                CI red:   merge repairs it
+  +--blocking findings--> ready-for-human, or rework
+```
+
+`merge` claims the pull request under the same CI condition as with `implement` →
+`merge`: only while CI is `red` or `none`. In a repository with CI, `none` usually
+means that the pull request conflicts with its base, which `merge` resolves.
+
+**Do not enable it in a repository without CI.** There the CI state is always
+`none`, so `merge` would claim every pull request `review` relays and run the
+Validation Contract on it. No CI can confirm the result: with nothing to repair
+the pull request ends `ready-for-human`, and after a push by `merge` it waits for
+a CI Resume that normally never comes.
+
+What to expect:
+
+- **`review` does not see what `merge` pushes.** `merge`'s own review steps
+  review it, and auto-merge stays armed, so GitHub merges the result once its
+  checks are green.
+- **A rejected review never reaches `merge`.** It ends `blocked`, and this Relay
+  hangs on `completed` only.
+- **`agent:review` lets `merge` push to a pull request a human opened,** as it
+  does for `rework`. `review` also ends `completed` where it could not arm
+  auto-merge, for example on another author's pull request. `merge` repairs such
+  a pull request too, but does not arm auto-merge. Green, before or after the
+  repair, it waits for a human to merge it.
+- **Worst-case cost.** One `merge` Attempt and its two CI Resumes: with the
+  default limits 3 × 7 = 21 USD and 3 × 60 = 180 minutes of Attempts, on top of
+  what `review` and `rework` spent.
+- **A push by anyone else before `merge` claims the pull request cancels the
+  Relay.** The approval was for another head. Apply `agent:review` to have the
+  new one reviewed, or `agent:merge` to only repair it.
 
 ## Targets
 
