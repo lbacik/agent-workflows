@@ -198,8 +198,12 @@ bounds have not run live yet.
 
 Checked the same way on 2026-12-29 against coding-agent v0.5.15, after
 `review-policy.md` got its rules on edge cases (lbacik/agent-workflows#16):
-`review` alone and every composition above that includes it. These rules have not
-run live yet.
+`review` alone and every composition above that includes it. They ran live that
+day in one series on the pull request that had spent both rounds twice, still with
+`max-rounds: 2`: it was rejected once, for a name that ran into its amount so that
+the amount misled the reader, and approved after one `rework` Attempt. The kinds
+of findings that had kept it rejected did not reject it. Not covered live: the
+earlier real defects under these rules (they were only judged on paper).
 
 `review` ⇄ `rework` ran live on 2026-12-29 with coding-agent v0.5.15 and
 `max-rounds: 2` on `review` → `rework` only (lbacik/agent-workflows#8): seven
@@ -375,8 +379,9 @@ What to expect:
   requests were approved after one round. The fourth was still rejected after four
   rounds in two series, mostly for ever narrower edge cases, some of them caused
   by the fix before. `review-policy.md` has since been changed: such a case is a
-  judgement call unless its consequence is serious. `8` is a starting value, to be
-  lowered, with the `7`, if statistics show that pull requests need fewer rounds.
+  judgement call unless its consequence is serious, and that pull request was
+  approved after one more round. `8` is a starting value, to be lowered, with the
+  `7`, if statistics show that pull requests need fewer rounds.
 - **`review` is not told that it is in a later round.** It judges every head
   afresh, and earlier reviews are not supplied. `rework` → `review` carries no
   `note` on purpose: a summary by the author of the fix could be trusted in place
