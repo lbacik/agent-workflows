@@ -155,6 +155,14 @@ comment in order, and nothing else marks the older documents as out of
 date. Make your document self-contained: restate what you keep from an
 earlier document instead of pointing to it.
 
+Keep the document under 7,500 characters. The runtime cuts a comment at 8,000
+characters before it gives it to a Workflow Step, and the end is what gets
+lost: the acceptance criteria and the scope. Measure a long draft with
+`wc -m` on a file under `/tmp`, and shorten "Current behavior" and the
+evidence first, never a decision or an acceptance criterion. When a brief does
+not fit even then, the request is usually too large for one change: put a split
+to the Advisor.
+
 ## Files you write
 
 The grilling and domain-modeling skills may update `CONTEXT.md` or add ADRs,
