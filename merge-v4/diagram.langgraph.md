@@ -8,6 +8,7 @@ config:
 ---
 graph TD;
 	__start__([<p>__start__</p>]):::first
+	entry-conflict(entry-conflict)
 	ci-entry(ci-entry)
 	preflight(preflight)
 	check(check)
@@ -29,12 +30,12 @@ graph TD;
 	explain-resolve-blocked(explain-resolve-blocked)
 	ai-handoff(ai-handoff)
 	post-note(post-note)
-	\7eend\2efailed(~end.failed)
 	\7eend\2eunfinished(~end.unfinished)
+	\7eend\2efailed(~end.failed)
 	\7eend\2ecompleted(~end.completed)
 	\7eend\2eblocked(~end.blocked)
 	__end__([<p>__end__</p>]):::last
-	__start__ --> ci-entry;
+	__start__ --> entry-conflict;
 	ai-handoff -. &nbsp;handoff&nbsp; .-> post-note;
 	ai-handoff -. &nbsp;error&nbsp; .-> \7eend\2eunfinished;
 	check -. &nbsp;passed&nbsp; .-> ci-gate;
@@ -53,6 +54,9 @@ graph TD;
 	confirm-ci -. &nbsp;green&nbsp; .-> \7eend\2ecompleted;
 	confirm-ci -. &nbsp;error&nbsp; .-> \7eend\2efailed;
 	confirm-ci -. &nbsp;limit-exceeded&nbsp; .-> \7eend\2eunfinished;
+	entry-conflict -. &nbsp;clear&nbsp; .-> ci-entry;
+	entry-conflict -. &nbsp;conflicting&nbsp; .-> preflight;
+	entry-conflict -. &nbsp;limit-exceeded&nbsp; .-> \7eend\2eunfinished;
 	explain-fix-blocked -. &nbsp;posted&nbsp; .-> \7eend\2eblocked;
 	explain-fix-blocked -. &nbsp;error&nbsp; .-> \7eend\2efailed;
 	explain-fix-blocked -. &nbsp;limit-exceeded&nbsp; .-> \7eend\2eunfinished;
