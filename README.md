@@ -10,7 +10,7 @@ its built-in templates.
 | --- | --- | --- | --- | --- |
 | [implement-v4](implement-v4/) | `implement` | issue labelled `ready-for-agent` (or relayed under `relay:implement`) | pull request with auto-merge armed | v0.5.6+ |
 | [triage-v4](triage-v4/) | `triage` | issue labelled `agent:triage` | triage document on the issue and in a draft pull request; `triaged`, `needs-info` or `ready-for-human` | v0.5.5+ |
-| [merge-v4](merge-v4/) | `merge` | same-repository, non-draft pull request labelled `agent:merge` (or relayed under `relay:merge`) whose CI is `red` or `none` | the same pull request fixed and/or merged with its base, confirmed by CI through a CI Resume | v0.5.7+ |
+| [merge-v4](merge-v4/) | `merge` | same-repository, non-draft pull request labelled `agent:merge` (or relayed under `relay:merge`) whose CI is `red` or `none` | the same pull request fixed and/or merged with its base, confirmed by CI through a CI Resume | v0.5.8+ |
 | [review-v4](review-v4/) (optional) | `review` | same-repository, non-draft pull request labelled `agent:review` (or relayed under `relay:review`) | a published code review; auto-merge armed when nothing blocks, `ready-for-human` when something does | v0.5.15+ |
 | [rework-v4](rework-v4/) (optional, for `review`) | `rework` | same-repository, non-draft pull request relayed under `relay:rework` with the findings of its review (or labelled `agent:rework`, which carries no findings and ends `ready-for-human`) | the same pull request with the findings fixed; `ready-for-human` when a finding is disputed or nothing was pushed | v0.5.15+ |
 
@@ -227,6 +227,16 @@ coding-agent v0.5.6 and v0.5.15 `implement` alone, `triage` alone and
 includes one of them with the lowest version it needs. That `implement` follows
 a brief has not been checked live yet.
 
+Checked the same way on 2026-12-31, after `merge` got `entry-conflict` as its
+first step and CI Resume entry: `merge` alone, `implement` + `merge` with their
+Relay, and `implement` + `triage` + `merge` with no Relay and with both, against
+coding-agent v0.5.8 and v0.5.15; every other composition above that includes
+`merge` against v0.5.15. The new step ran live that day with v0.5.18 on
+lbacik/coding-agent#1003, in a deployment whose `merge` differs from this one in
+one more step: a relayed pull request that conflicted with its base went through
+`conflicting` and was resolved. Not covered live: a CI Resume that enters on a
+conflict.
+
 ## Relays
 
 A Relay passes the work of one Workflow to the next without a human
@@ -237,7 +247,7 @@ must be declared in the same file, so a standalone definition cannot name one.
 | Relay | Set on the sender | Relay Label | coding-agent | Without it |
 | --- | --- | --- | --- | --- |
 | `triage` → `implement` | `workflows.triage.outcomes.completed: {labels: [triaged], relay: implement}` | `relay:implement` | v0.5.6+ | a maintainer moves a triaged issue on with `ready-for-agent` |
-| `implement` → `merge` | `workflows.implement.outcomes.completed: {labels: [], relay: merge}` | `relay:merge` | v0.5.7+ | a human applies `agent:merge` to a pull request that needs it |
+| `implement` → `merge` | `workflows.implement.outcomes.completed: {labels: [], relay: merge}` | `relay:merge` | v0.5.8+ | a human applies `agent:merge` to a pull request that needs it |
 | `implement` → `review` | `workflows.implement.outcomes.completed: {labels: [], relay: review}`, and no `auto-merge` step: see [below](#implement--review) | `relay:review` | v0.5.15+ | a human applies `agent:review`; `implement` has already armed auto-merge, so GitHub may merge first |
 | `review` → `rework` | `workflows.review.outcomes.blocked: {labels: [ready-for-human], relay: {to: rework, max-rounds: 8, note: review.rejected.findings}}`, together with the next row, and no `auto-merge` step in `implement`: see [below](#review--rework) | `relay:rework` | v0.5.15+ | a rejected pull request gets `ready-for-human`; a human fixes the findings |
 | `rework` → `review` | `workflows.rework.outcomes.completed: {labels: [ready-for-human], relay: {to: review, max-rounds: 7}}` | `relay:review` | v0.5.15+ | nobody reviews what `rework` pushed until a human applies `agent:review` |
@@ -506,7 +516,7 @@ refuses all five there from v0.5.15; older versions let `implement`, `triage` an
 | --- | --- |
 | `implement-v4` | auto-merge, Round Handoff, delivery of inherited work |
 | `triage-v4` | delivery in a draft pull request |
-| `merge-v4` | the whole Workflow: merge request input, CI Status, CI Resume |
+| `merge-v4` | the whole Workflow: merge request input, CI Status, Base Conflict, CI Resume |
 | `review-v4` | the whole Workflow: merge request input, `publish-review`, auto-merge |
 | `rework-v4` | the whole Workflow: merge request input |
 

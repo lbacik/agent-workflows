@@ -6,11 +6,11 @@
 # Extracted from the agent-forge instance agent-simple-coding-agent-rex
 # (2026-12-02; its `merge` extends agent-coding-agent-rex's with the CI
 # gates), with every target-specific value replaced by a parameter (see
-# ../README.md). Requires coding-agent v0.5.7 or newer:
-# `input.relay-label` on a `pull-request` Workflow (contract §22) arrived in
-# v0.5.7; `read-ci-status`, `input.ci-status`, `ci` (ADR 0040) and
-# `ci-resume` (ADR 0041) in v0.5.6; `update-from-base` (ADR 0034) in
-# v0.4.10.
+# ../README.md). Requires coding-agent v0.5.8 or newer:
+# `read-base-conflict` (ADR 0043) arrived in v0.5.8; `input.relay-label` on a
+# `pull-request` Workflow (contract §22) in v0.5.7; `read-ci-status`,
+# `input.ci-status`, `ci` (ADR 0040) and `ci-resume` (ADR 0041) in v0.5.6;
+# `update-from-base` (ADR 0034) in v0.4.10.
 #
 # Three ways in:
 #   - Selection: a human applies `agent:merge` to a same-repository,
@@ -33,9 +33,11 @@
 #     read of its own head is `pending` or `none`, so the Attempt ends
 #     `unfinished` and the runtime applies `ci-resume:merge` in place of the
 #     `unfinished` end labels. Once CI on that exact head is `red` or
-#     `green`, a fresh Attempt enters at `ci-entry`: green ends `completed`,
-#     red runs another round. At most two resumes per human authorisation; a
-#     push by anyone else lapses the offer.
+#     `green`, or the base moved and the head now conflicts with it (whatever
+#     CI says), a fresh Attempt enters at `entry-conflict`: a conflict or red
+#     runs another round, green without a conflict ends `completed`. At most
+#     two resumes per human authorisation; a push by anyone else lapses the
+#     offer.
 #
 # A Relay Label authorises only with the trusted Relay record in the newest
 # terminal comment; a human-applied `relay:merge` authorises nothing (a human
@@ -147,7 +149,7 @@ workflows:
     ci-resume:
       max-resumes: 2                      # Automatic CI Resume Limit per human authorisation
       label: ci-resume:merge              # Resume Label (runtime-applied; a human-applied one authorises nothing)
-      entry: ci-entry                     # also `start`: the entry must be reachable from it
+      entry: entry-conflict               # also `start`: the entry must be reachable from it
     limits:                               # Attempt Ceiling (parameter)
       # Work Pool = 6 USD / 5,000,000 effective-tokens / 570 tool calls /
       # 45 minutes (ceiling minus the reserved `ai-handoff`). A slow suite
@@ -168,7 +170,7 @@ workflows:
       interrupted: {labels: [ready-for-human]}
       drift: {labels: [ready-for-human]}
 
-    start: ci-entry
+    start: entry-conflict
     defaults:
       max-executions: 1
       routes:
@@ -179,13 +181,31 @@ workflows:
 
     steps:
 
-      # The first step of both lanes (`start` and `ci-resume.entry`). Its
-      # facts (failing checks with their logs) reach `fix` and `review-fix`
-      # as data. Selection admitted only `red`/`none`, a CI Resume only
+      # The first step of both lanes (`start` and `ci-resume.entry`): does the
+      # pull request conflict with its base? This comes before CI, because a
+      # conflict makes a CI Resume eligible whatever CI says (ADR 0043).
+      # Reading CI first would end such a resume at once while CI is
+      # `pending`, use up the series within seconds, and end `completed` on a
+      # `green` head that still conflicts. `conflicting` goes to work without
+      # reading CI here (`ci-gate` reads it later); `sync` then merges the
+      # Base Tip pinned at this Claim. `unknown` or a failed read leaves the
+      # decision to CI.
+      entry-conflict:
+        operation: read-base-conflict
+        routes:
+          conflicting: preflight
+          clear: ci-entry
+          unknown: ci-entry
+          error: ci-entry
+
+      # CI on a head without a reported conflict. Its facts (failing checks
+      # with their logs) reach `fix` and `review-fix` as data. Selection
+      # admitted only `red`/`none`, a CI Resume without a conflict only
       # `red`/`green`; the read is repeated so the routes act on what CI
       # says now:
       #   red  -> work on it;
-      #   none -> no CI on the head, usually a conflict with the base: work on it;
+      #   none -> no CI on the head, usually a conflict the host has not
+      #            reported yet: work on it;
       #   green -> nothing to do (a resumed series whose push CI accepted, or
       #            a race with the selection filter): `completed`;
       #   pending -> a re-run started meanwhile: `unfinished`. In a CI Resume

@@ -2,7 +2,8 @@
 
 ```mermaid
 flowchart TD
-  START(((start))) --> s_ci_entry
+  START(((start))) --> s_entry_conflict
+  s_entry_conflict["entry-conflict<br/><small>read-base-conflict</small>"]
   s_ci_entry["ci-entry<br/><small>read-ci-status</small>"]
   s_preflight["preflight<br/><small>check-readiness</small>"]
   s_check["check<br/><small>run-validation</small>"]
@@ -24,6 +25,9 @@ flowchart TD
   s_explain_resolve_blocked["explain-resolve-blocked<br/><small>post-comment</small>"]
   s_ai_handoff[["ai-handoff<br/><small>agent</small>"]]
   s_post_note["post-note<br/><small>post-comment</small>"]
+  s_entry_conflict -->|"error / clear / unknown"| s_ci_entry
+  s_entry_conflict -.->|"limit-exceeded"| end_unfinished
+  s_entry_conflict -->|"conflicting"| s_preflight
   s_ci_entry -.->|"error"| end_failed
   s_ci_entry -.->|"limit-exceeded"| end_unfinished
   s_ci_entry -->|"red / none"| s_preflight
